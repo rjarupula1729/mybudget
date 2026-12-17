@@ -43,21 +43,39 @@ export function Donut({
           const len = (d.value / total) * circ;
           const pct = Math.round((d.value / total) * 100);
           const val = formatValue ? formatValue(d.value) : String(d.value);
+          const mid = (acc + len / 2) / circ;
+          const ang = mid * 2 * Math.PI - Math.PI / 2;
+          const lx = cxy + r * Math.cos(ang);
+          const ly = cxy + r * Math.sin(ang);
           const el = (
-            <circle
-              key={d.label}
-              cx={cxy}
-              cy={cxy}
-              r={r}
-              fill="none"
-              stroke={d.color}
-              strokeWidth={stroke}
-              strokeDasharray={`${len} ${circ - len}`}
-              strokeDashoffset={-acc}
-              transform={`rotate(-90 ${cxy} ${cxy})`}
-            >
-              <title>{`${d.label}: ${val} (${pct}%)`}</title>
-            </circle>
+            <g key={d.label}>
+              <circle
+                cx={cxy}
+                cy={cxy}
+                r={r}
+                fill="none"
+                stroke={d.color}
+                strokeWidth={stroke}
+                strokeDasharray={`${len} ${circ - len}`}
+                strokeDashoffset={-acc}
+                transform={`rotate(-90 ${cxy} ${cxy})`}
+              >
+                <title>{`${d.label}: ${val} (${pct}%)`}</title>
+              </circle>
+              {pct >= 12 && (
+                <text
+                  x={lx}
+                  y={ly}
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  fontSize={size * 0.062}
+                  fontWeight={600}
+                  fill="#fff"
+                >
+                  {pct}%
+                </text>
+              )}
+            </g>
           );
           acc += len;
           return el;

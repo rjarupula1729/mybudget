@@ -26,26 +26,25 @@ interface Alert {
 }
 
 export default function App() {
-  const [tab, setTab] = useState<Tab>(() => {
+  const [init] = useState(() => {
     const p = new URLSearchParams(window.location.search);
-    return p.get('shared_text') ? 'expenses' : 'dashboard';
+    const shared = p.get('shared_text') ?? p.get('title');
+    const quick = p.get('add') === 'expense';
+    p.delete('shared_text');
+    p.delete('title');
+    p.delete('url');
+    p.delete('add');
+    const qs = p.toString();
+    window.history.replaceState(
+      null,
+      '',
+      window.location.pathname + (qs ? `?${qs}` : '')
+    );
+    return { shared, quick };
   });
-  const sharedSms = useState<string | null>(() => {
-    const p = new URLSearchParams(window.location.search);
-    const t = p.get('shared_text') ?? p.get('title');
-    if (t) {
-      p.delete('shared_text');
-      p.delete('title');
-      p.delete('url');
-      const qs = p.toString();
-      window.history.replaceState(
-        null,
-        '',
-        window.location.pathname + (qs ? `?${qs}` : '')
-      );
-    }
-    return t;
-  })[0];
+  const [tab, setTab] = useState<Tab>(
+    init.shared || init.quick ? 'expenses' : 'dashboard'
+  );
   const [bellOpen, setBellOpen] = useState(false);
   const { expenses, lents, settings } = useBudget();
 
@@ -141,7 +140,9 @@ export default function App() {
       <main>
         {tab === 'dashboard' && <Dashboard />}
         {tab === 'income' && <Income />}
-        {tab === 'expenses' && <Expenses sharedSms={sharedSms} />}
+        {tab === 'expenses' && (
+          <Expenses sharedSms={init.shared} quickAdd={init.quick} />
+        )}
         {tab === 'emis' && <Emis />}
         {tab === 'goals' && <Goals />}
         {tab === 'settings' && <SettingsPage />}

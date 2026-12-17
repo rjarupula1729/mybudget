@@ -13,7 +13,13 @@ import {
   todayISO,
 } from '../utils';
 
-export default function Expenses({ sharedSms }: { sharedSms?: string | null }) {
+export default function Expenses({
+  sharedSms,
+  quickAdd,
+}: {
+  sharedSms?: string | null;
+  quickAdd?: boolean;
+}) {
   const {
     expenses,
     addExpense,
@@ -32,6 +38,7 @@ export default function Expenses({ sharedSms }: { sharedSms?: string | null }) {
   const [category, setCategory] = useState(CATEGORIES[0]);
   const [note, setNote] = useState('');
   const [repeat, setRepeat] = useState(false);
+  const [search, setSearch] = useState('');
   const [smsText, setSmsText] = useState(sharedSms ?? '');
   const [smsOpen, setSmsOpen] = useState(!!sharedSms);
   const [parsed, setParsed] = useState<
@@ -47,6 +54,18 @@ export default function Expenses({ sharedSms }: { sharedSms?: string | null }) {
   const monthExp = expenses
     .filter((e) => monthKey(e.date) === month)
     .sort((a, b) => b.date.localeCompare(a.date));
+  const query = search.trim().toLowerCase();
+  const shown = query
+    ? expenses
+        .filter(
+          (e) =>
+            e.note.toLowerCase().includes(query) ||
+            e.category.toLowerCase().includes(query) ||
+            String(e.amount).includes(query)
+        )
+        .sort((a, b) => b.date.localeCompare(a.date))
+        .slice(0, 50)
+    : monthExp;
   const total = monthExp.reduce((a, e) => a + e.amount, 0);
 
   const catTotals = new Map<string, number>();
@@ -151,6 +170,7 @@ export default function Expenses({ sharedSms }: { sharedSms?: string | null }) {
               inputMode="decimal"
               min="0"
               step="1"
+              autoFocus={quickAdd}
               placeholder={`Amount (${c})`}
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
@@ -332,11 +352,22 @@ export default function Expenses({ sharedSms }: { sharedSms?: string | null }) {
       </div>
 
       <div className="card">
-        <h3>Entries</h3>
-        {monthExp.length === 0 ? (
-          <p className="muted">Nothing logged for this month.</p>
+        <h3>
+          Entries{query && <span className="muted"> — all months</span>}
+        </h3>
+        <input
+          className="search"
+          type="search"
+          placeholder="Search note, category or amount…"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+        {shown.length === 0 ? (
+          <p className="muted">
+            {query ? 'No matches.' : 'Nothing logged for this month.'}
+          </p>
         ) : (
-          monthExp.map((e) => (
+          shown.map((e) => (
             <div className="row" key={e.id}>
               <div className="row-main">
                 <span className="chip">{e.category}</span>

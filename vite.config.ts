@@ -29,6 +29,20 @@ export default defineConfig({
             url: 'url',
           },
         },
+        shortcuts: [
+          {
+            name: 'Add expense',
+            short_name: 'Expense',
+            url: './?add=expense',
+            icons: [
+              {
+                src: 'icons/icon-192.png',
+                sizes: '192x192',
+                type: 'image/png',
+              },
+            ],
+          },
+        ],
         icons: [
           {
             src: 'icons/icon-192.png',

@@ -4,6 +4,7 @@ import { buildSuggestions } from '../suggestions';
 import {
   PALETTE,
   currentMonthKey,
+  daysInMonth,
   fmtCompact,
   fmtMoney,
   incomeForMonth,
@@ -26,7 +27,7 @@ const SAVINGS_PLAN = [
 ];
 
 const VIEW_META: Record<View, { title: string; empty: string }> = {
-  all: { title: 'This month’s money', empty: 'No data yet.' },
+  all: { title: 'Monthly money', empty: 'No data yet.' },
   spent: { title: 'Expense breakdown', empty: 'No expenses this month.' },
   emis: { title: 'EMI breakdown', empty: 'No active EMIs.' },
   income: { title: 'Income sources', empty: 'No income logged this month.' },
@@ -128,17 +129,17 @@ export default function Dashboard() {
       slices: allSlices,
       center: rate !== null ? `${rate.toFixed(0)}% saved` : 'This month',
     },
-    spent: { slices: spentSlices, center: fmtMoney(spent, c) },
-    emis: { slices: emiSlices, center: `${fmtMoney(emiTotal, c)}/mo` },
-    income: { slices: incomeSlices, center: fmtMoney(income, c) },
+    spent: { slices: spentSlices, center: fmtCompact(spent, c) },
+    emis: { slices: emiSlices, center: `${fmtCompact(emiTotal, c)}/mo` },
+    income: { slices: incomeSlices, center: fmtCompact(income, c) },
     savings: {
       slices: savingsSlices,
-      center: fmtMoney(Math.max(est, 0), c),
+      center: fmtCompact(Math.max(est, 0), c),
     },
   };
 
   const current = views[view];
-  const viewTotal = current.slices.reduce((a, s) => a + s.value, 0);
+
   const hour = new Date().getHours();
   const greeting =
     hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
@@ -190,10 +191,6 @@ export default function Dashboard() {
     };
   });
   const tMax = Math.max(...trend.map((t) => t.total), 1);
-  const lMax = Math.max(
-    ...trend.flatMap((t) => t.segs.map((s) => s.value)),
-    1
-  );
   const SERIES = [
     { label: 'Spent', color: '#0d9488' },
     { label: 'EMIs', color: '#475569' },
@@ -206,27 +203,103 @@ export default function Dashboard() {
     savings: 'Savings',
     income: 'Income',
   };
-  const selMeta = view !== 'all' ? SERIES.find((s) => s.label === SEL_LABEL[view]) : undefined;
-  const selVals = trend.map((t) =>
-    selMeta?.label === 'Income'
-      ? t.inc
-      : (t.segs.find((s) => s.label === selMeta?.label)?.value ?? 0)
+  const SEL_COLOR: Record<string, string> = {
+    spent: '#0d9488',
+    emis: '#475569',
+    savings: '#16a34a',
+    income: '#2563eb',
+  };
+
+  // drill-down: split the selected metric into its donut segments per month
+  let drill: { label: string; color: string; vals: number[] }[] = [];
+  if (view !== 'all') {
+    const vals = new Map<string, number[]>();
+    const totals = new Map<string, number>();
+    const add = (label: string, i: number, v: number) => {
+      if (v <= 0) return;
+      const arr = vals.get(label) ?? Array(6).fill(0);
+      arr[i] += v;
+      vals.set(label, arr);
+      totals.set(label, (totals.get(label) ?? 0) + v);
+    };
+    trend.forEach((t, i) => {
+      if (view === 'spent')
+        expenses
+          .filter((e) => monthKey(e.date) === t.k)
+          .forEach((e) => add(e.category, i, e.amount));
+      else if (view === 'emis')
+        emis
+          .filter(
+            (e) =>
+              monthKey(e.date) <= t.k &&
+              (!e.endDate || monthKey(e.endDate) >= t.k)
+          )
+          .forEach((e) => add(e.name, i, e.amount));
+      else if (view === 'income') {
+        const incs = incomes.filter((x) => monthKey(x.date) === t.k);
+        if (incs.length) incs.forEach((x) => add(x.source, i, x.amount));
+        else add('Default income', i, t.inc);
+      } else {
+        goals.forEach((g) =>
+          (g.history ?? [])
+            .filter((h) => monthKey(h.date) === t.k)
+            .forEach((h) => add(g.name, i, h.amount))
+        );
+        const contrib = [...vals.values()].reduce((a, arr) => a + arr[i], 0);
+        add('Unallocated', i, t.segs[0].value - contrib);
+      }
+    });
+    const sliceColor = new Map(current.slices.map((s) => [s.label, s.color]));
+    const ranked = [...totals.keys()].sort(
+      (a, b) => (totals.get(b) ?? 0) - (totals.get(a) ?? 0)
+    );
+    drill = ranked.slice(0, 5).map((label, i) => ({
+      label,
+      color: sliceColor.get(label) ?? PALETTE[i % PALETTE.length],
+      vals: vals.get(label)!,
+    }));
+    if (ranked.length > 5) {
+      const other: number[] = Array(6).fill(0);
+      ranked.slice(5).forEach((l) =>
+        vals.get(l)!.forEach((v, i) => (other[i] += v))
+      );
+      drill.push({ label: 'Other', color: '#94a3b8', vals: other });
+    }
+    if (!drill.length)
+      drill = [
+        {
+          label: SEL_LABEL[view],
+          color: SEL_COLOR[view],
+          vals: trend.map(
+            (t) =>
+              (view === 'income'
+                ? t.inc
+                : (t.segs.find((s) => s.label === SEL_LABEL[view])?.value ?? 0))
+          ),
+        },
+      ];
+  }
+
+  const allSeries = SERIES.map((s) => ({
+    ...s,
+    vals: trend.map((t) =>
+      s.label === 'Income'
+        ? t.inc
+        : (t.segs.find((g) => g.label === s.label)?.value ?? 0)
+    ),
+  }));
+  const chartSeries = view === 'all' ? allSeries : drill;
+  const dMax = Math.max(
+    ...trend.map((_, i) => drill.reduce((a, d) => a + d.vals[i], 0)),
+    1
   );
-  const selMax = Math.max(...selVals, 1);
-  const lineSeries = selMeta ? [selMeta] : SERIES;
-  const lineMax = selMeta ? selMax : lMax;
-  const linePts = lineSeries.map((s) =>
-    trend.map((t, i) => {
-      const v =
-        s.label === 'Income'
-          ? t.inc
-          : (t.segs.find((g) => g.label === s.label)?.value ?? 0);
-      return {
-        x: 20 + i * (260 / (trend.length - 1)),
-        y: 100 - (v / lineMax) * 90,
-        v,
-      };
-    })
+  const lineMax = Math.max(...chartSeries.flatMap((s) => s.vals), 1);
+  const linePts = chartSeries.map((s) =>
+    s.vals.map((v, i) => ({
+      x: 20 + i * (260 / (trend.length - 1)),
+      y: 100 - (v / lineMax) * 90,
+      v,
+    }))
   );
 
   const applyPlan = (name: string, amt: number) => {
@@ -293,9 +366,34 @@ export default function Dashboard() {
         )}
       </div>
 
+      {income > 0 &&
+        (() => {
+          const daysLeft =
+            daysInMonth(month) - new Date().getDate() + 1;
+          return (
+            <div className="card stat">
+              <span className="stat-label">Safe to spend</span>
+              <span
+                className="stat-value"
+                style={{ color: est > 0 ? undefined : 'var(--danger)' }}
+              >
+                {est > 0 ? `${fmtMoney(Math.floor(est / daysLeft), c)}/day` : 'Over budget'}
+              </span>
+              <small className="stat-sub">
+                {daysLeft} day{daysLeft === 1 ? '' : 's'} left in{' '}
+                {monthShort(month)} · uncommitted money
+              </small>
+            </div>
+          );
+        })()}
+
       <div className="card">
         <div className="chart-head">
-          <h3>{VIEW_META[view].title}</h3>
+          <h3>
+            {view === 'all'
+              ? monthLabel(month)
+              : VIEW_META[view].title}
+          </h3>
           {view !== 'all' && (
             <button className="btn mini" onClick={() => setView('all')}>
               ‹ Overview
@@ -316,12 +414,7 @@ export default function Dashboard() {
                 <li key={sl.label}>
                   <span className="dot" style={{ background: sl.color }} />
                   <span className="legend-label">{sl.label}</span>
-                  <span className="legend-amt">
-                    {fmtMoney(sl.value, c)}{' '}
-                    <span className="legend-pct">
-                      {viewTotal ? Math.round((sl.value / viewTotal) * 100) : 0}%
-                    </span>
-                  </span>
+                  <span className="legend-amt">{fmtMoney(sl.value, c)}</span>
                 </li>
               ))}
             </ul>
@@ -347,44 +440,27 @@ export default function Dashboard() {
         {chartType === 'bar' ? (
           <div className="trend">
             {trend.map((t, ti) => {
-              if (selMeta) {
-                const v = selVals[ti];
-                return (
-                  <div className="trend-col" key={t.k}>
-                    <span className="trend-amt">
-                      {v > 0 ? fmtCompact(v, c) : ''}
-                    </span>
-                    <div className="trend-bar-wrap">
-                      <div
-                        className="trend-seg"
-                        title={`${selMeta.label}: ${fmtCompact(v, c)}`}
-                        style={{
-                          height: `${Math.max((v / selMax) * 100, v > 0 ? 4 : 2)}%`,
-                          background:
-                            t.k === month && selMeta.label === 'Spent'
-                              ? 'var(--teal-dark)'
-                              : selMeta.color,
-                          borderRadius: '6px 6px 0 0',
-                        }}
-                      >
-                        {(v / selMax) * 100 >= 9 && (
-                          <span className="seg-val">{fmtCompact(v, c)}</span>
-                        )}
-                      </div>
-                    </div>
-                    <span className="trend-label">{monthShort(t.k)}</span>
-                  </div>
-                );
-              }
-              const topIdx = t.segs.findIndex((s) => s.value > 0);
+              const colSegs =
+                view === 'all'
+                  ? t.segs
+                  : [...drill]
+                      .reverse()
+                      .map((d) => ({
+                        label: d.label,
+                        value: d.vals[ti],
+                        color: d.color,
+                      }));
+              const colTotal = colSegs.reduce((a, s) => a + s.value, 0);
+              const colMax = view === 'all' ? tMax : dMax;
+              const topIdx = colSegs.findIndex((s) => s.value > 0);
               return (
                 <div className="trend-col" key={t.k}>
                   <span className="trend-amt">
-                    {t.total > 0 ? fmtCompact(t.total, c) : ''}
+                    {colTotal > 0 ? fmtCompact(colTotal, c) : ''}
                   </span>
                   <div className="trend-bar-wrap">
                     <div className="trend-stack">
-                      {t.segs.map(
+                      {colSegs.map(
                         (s, i) =>
                           s.value > 0 && (
                             <div
@@ -392,7 +468,7 @@ export default function Dashboard() {
                               className="trend-seg"
                               title={`${s.label}: ${fmtCompact(s.value, c)}`}
                               style={{
-                                height: `${(s.value / tMax) * 100}%`,
+                                height: `${(s.value / colMax) * 100}%`,
                                 background:
                                   t.k === month && s.label === 'Spent'
                                     ? 'var(--teal-dark)'
@@ -401,7 +477,7 @@ export default function Dashboard() {
                                   i === topIdx ? '6px 6px 0 0' : undefined,
                               }}
                             >
-                              {(s.value / tMax) * 100 >= 9 && (
+                              {(s.value / colMax) * 100 >= 9 && (
                                 <span className="seg-val">
                                   {fmtCompact(s.value, c)}
                                 </span>
@@ -420,10 +496,10 @@ export default function Dashboard() {
           <div className="trend-line-wrap">
             <svg viewBox="0 0 300 112" className="linechart">
               {linePts.map((pts, si) => (
-                <g key={lineSeries[si].label}>
+                <g key={chartSeries[si].label}>
                   <polyline
                     fill="none"
-                    stroke={lineSeries[si].color}
+                    stroke={chartSeries[si].color}
                     strokeWidth="2.5"
                     strokeLinejoin="round"
                     points={pts.map((p) => `${p.x},${p.y}`).join(' ')}
@@ -445,11 +521,11 @@ export default function Dashboard() {
                         cy={p.y}
                         r="3.5"
                         fill="#fff"
-                        stroke={lineSeries[si].color}
+                        stroke={chartSeries[si].color}
                         strokeWidth="2"
                       >
                         <title>
-                          {`${lineSeries[si].label} ${monthShort(trend[i].k)}: ${fmtCompact(p.v, c)}`}
+                          {`${chartSeries[si].label} ${monthShort(trend[i].k)}: ${fmtCompact(p.v, c)}`}
                         </title>
                       </circle>
                     </g>
@@ -467,7 +543,7 @@ export default function Dashboard() {
           </div>
         )}
         <div className="trend-legend">
-          {SERIES.map((l) => (
+          {(view === 'all' ? SERIES : drill).map((l) => (
             <span key={l.label}>
               <span className="dot" style={{ background: l.color }} />
               {l.label}

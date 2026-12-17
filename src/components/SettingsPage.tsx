@@ -1,4 +1,10 @@
-import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+} from 'react';
 import { useBudget } from '../store';
 import { CATEGORIES, fmtMoney } from '../utils';
 import Lends from './Lends';
@@ -36,6 +42,23 @@ export default function SettingsPage() {
 
   const [bCat, setBCat] = useState(CATEGORIES[0]);
   const [bAmt, setBAmt] = useState('');
+  const [installEvt, setInstallEvt] = useState<{
+    prompt: () => Promise<void>;
+  } | null>(null);
+
+  useEffect(() => {
+    const onPrompt = (e: Event) => {
+      e.preventDefault();
+      setInstallEvt(e as unknown as { prompt: () => Promise<void> });
+    };
+    const onInstalled = () => setInstallEvt(null);
+    window.addEventListener('beforeinstallprompt', onPrompt);
+    window.addEventListener('appinstalled', onInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onPrompt);
+      window.removeEventListener('appinstalled', onInstalled);
+    };
+  }, []);
 
   const setBudget = (cat: string, raw: string) => {
     const v = parseFloat(raw);
@@ -75,6 +98,24 @@ export default function SettingsPage() {
   return (
     <>
       <h2 className="page-title">User Profile</h2>
+
+      {installEvt && (
+        <div className="card">
+          <button
+            className="btn"
+            onClick={() => {
+              installEvt.prompt();
+              setInstallEvt(null);
+            }}
+          >
+            Install app
+          </button>
+          <p className="muted small">
+            Add My Budget to your home screen — works offline and gets an
+            “Add expense” quick action.
+          </p>
+        </div>
+      )}
 
       <details className="card collapse" open>
         <summary>
