@@ -180,6 +180,7 @@ export default function Dashboard() {
     return {
       k,
       total: sp + em + sv,
+      inc: incomeForMonth(k, incomes, settings.monthlyIncome),
       // render order top → bottom
       segs: [
         { label: 'Savings', value: sv, color: '#16a34a' },
@@ -197,13 +198,32 @@ export default function Dashboard() {
     { label: 'Spent', color: '#0d9488' },
     { label: 'EMIs', color: '#475569' },
     { label: 'Savings', color: '#16a34a' },
+    { label: 'Income', color: '#2563eb' },
   ];
-  const linePts = SERIES.map((s) =>
+  const SEL_LABEL: Record<string, string> = {
+    spent: 'Spent',
+    emis: 'EMIs',
+    savings: 'Savings',
+    income: 'Income',
+  };
+  const selMeta = view !== 'all' ? SERIES.find((s) => s.label === SEL_LABEL[view]) : undefined;
+  const selVals = trend.map((t) =>
+    selMeta?.label === 'Income'
+      ? t.inc
+      : (t.segs.find((s) => s.label === selMeta?.label)?.value ?? 0)
+  );
+  const selMax = Math.max(...selVals, 1);
+  const lineSeries = selMeta ? [selMeta] : SERIES;
+  const lineMax = selMeta ? selMax : lMax;
+  const linePts = lineSeries.map((s) =>
     trend.map((t, i) => {
-      const v = t.segs.find((g) => g.label === s.label)?.value ?? 0;
+      const v =
+        s.label === 'Income'
+          ? t.inc
+          : (t.segs.find((g) => g.label === s.label)?.value ?? 0);
       return {
         x: 20 + i * (260 / (trend.length - 1)),
-        y: 100 - (v / lMax) * 90,
+        y: 100 - (v / lineMax) * 90,
         v,
       };
     })
@@ -326,7 +346,36 @@ export default function Dashboard() {
         </div>
         {chartType === 'bar' ? (
           <div className="trend">
-            {trend.map((t) => {
+            {trend.map((t, ti) => {
+              if (selMeta) {
+                const v = selVals[ti];
+                return (
+                  <div className="trend-col" key={t.k}>
+                    <span className="trend-amt">
+                      {v > 0 ? fmtCompact(v, c) : ''}
+                    </span>
+                    <div className="trend-bar-wrap">
+                      <div
+                        className="trend-seg"
+                        title={`${selMeta.label}: ${fmtCompact(v, c)}`}
+                        style={{
+                          height: `${Math.max((v / selMax) * 100, v > 0 ? 4 : 2)}%`,
+                          background:
+                            t.k === month && selMeta.label === 'Spent'
+                              ? 'var(--teal-dark)'
+                              : selMeta.color,
+                          borderRadius: '6px 6px 0 0',
+                        }}
+                      >
+                        {(v / selMax) * 100 >= 9 && (
+                          <span className="seg-val">{fmtCompact(v, c)}</span>
+                        )}
+                      </div>
+                    </div>
+                    <span className="trend-label">{monthShort(t.k)}</span>
+                  </div>
+                );
+              }
               const topIdx = t.segs.findIndex((s) => s.value > 0);
               return (
                 <div className="trend-col" key={t.k}>
@@ -371,10 +420,10 @@ export default function Dashboard() {
           <div className="trend-line-wrap">
             <svg viewBox="0 0 300 112" className="linechart">
               {linePts.map((pts, si) => (
-                <g key={SERIES[si].label}>
+                <g key={lineSeries[si].label}>
                   <polyline
                     fill="none"
-                    stroke={SERIES[si].color}
+                    stroke={lineSeries[si].color}
                     strokeWidth="2.5"
                     strokeLinejoin="round"
                     points={pts.map((p) => `${p.x},${p.y}`).join(' ')}
@@ -396,11 +445,11 @@ export default function Dashboard() {
                         cy={p.y}
                         r="3.5"
                         fill="#fff"
-                        stroke={SERIES[si].color}
+                        stroke={lineSeries[si].color}
                         strokeWidth="2"
                       >
                         <title>
-                          {`${SERIES[si].label} ${monthShort(trend[i].k)}: ${fmtCompact(p.v, c)}`}
+                          {`${lineSeries[si].label} ${monthShort(trend[i].k)}: ${fmtCompact(p.v, c)}`}
                         </title>
                       </circle>
                     </g>
