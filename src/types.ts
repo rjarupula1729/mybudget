@@ -1,0 +1,57 @@
+export interface Income {
+  id: string;
+  date: string; // ISO yyyy-mm-dd
+  amount: number;
+  source: string; // e.g. Salary, Freelance
+}
+
+export interface Expense {
+  id: string;
+  date: string; // ISO yyyy-mm-dd
+  amount: number;
+  category: string;
+  note: string;
+}
+
+export interface Emi {
+  id: string;
+  name: string;
+  amount: number; // monthly installment
+  date: string; // ISO yyyy-mm-dd — EMI debit date / first EMI
+  endDate?: string; // ISO yyyy-mm-dd — last payment, if known
+}
+
+export interface RecurringItem {
+  id: string;
+  kind: 'income' | 'expense';
+  label: string; // source or category
+  amount: number;
+  note: string;
+  dayOfMonth: number; // 1-31
+  lastGenerated?: string; // 'yyyy-mm' of last auto-created entry
+}
+
+export interface SavingsGoal {
+  id: string;
+  name: string;
+  targetAmount: number;
+  savedAmount: number;
+  deadline?: string; // ISO yyyy-mm-dd
+  history?: { date: string; amount: number }[]; // contribution ledger
+}
+
+export interface Settings {
+  currency: string; // symbol shown before amounts, e.g. ₹ $
+  monthlyIncome: number;
+  savingsTargetPct: number; // e.g. 20
+  budgets: Record<string, number>; // per-category monthly limits
+}
+
+export interface BudgetData {
+  expenses: Expense[];
+  incomes: Income[];
+  emis: Emi[];
+  goals: SavingsGoal[];
+  recurring: RecurringItem[];
+  settings: Settings;
+}

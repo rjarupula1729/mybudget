@@ -1,0 +1,214 @@
+import type { Emi, Expense, Income, SavingsGoal, Settings } from './types';
+import {
+  currentMonthKey,
+  daysUntil,
+  fmtMoney,
+  incomeForMonth,
+  monthKey,
+  monthsUntil,
+  nextDebitIso,
+  ordinalNum,
+  shiftMonth,
+} from './utils';
+
+export interface Suggestion {
+  level: 'danger' | 'warn' | 'info' | 'good';
+  text: string;
+}
+
+export function buildSuggestions(
+  expenses: Expense[],
+  incomes: Income[],
+  emis: Emi[],
+  goals: SavingsGoal[],
+  settings: Settings
+): Suggestion[] {
+  const s: Suggestion[] = [];
+  const cur = currentMonthKey();
+  const prev = shiftMonth(cur, -1);
+  const curExp = expenses.filter((e) => monthKey(e.date) === cur);
+  const prevExp = expenses.filter((e) => monthKey(e.date) === prev);
+  const sum = (xs: Expense[]) => xs.reduce((a, e) => a + e.amount, 0);
+  const curTotal = sum(curExp);
+  const prevTotal = sum(prevExp);
+  const income = incomeForMonth(cur, incomes, settings.monthlyIncome);
+  const c = settings.currency;
+  const activeEmis = emis.filter(
+    (e) => !e.endDate || monthsUntil(e.endDate) > 0
+  );
+  const emiTotal = activeEmis.reduce((a, e) => a + e.amount, 0);
+
+  if (!income)
+    s.push({
+      level: 'info',
+      text: "Log this month's salary in the Income tab (or set a default income in Settings) to unlock savings insights.",
+    });
+  if (!expenses.length)
+    s.push({ level: 'info', text: 'Add your first expense to start tracking.' });
+  else if (!curExp.length)
+    s.push({ level: 'info', text: 'No expenses logged this month yet.' });
+
+  const byCat = (xs: Expense[]) => {
+    const m = new Map<string, number>();
+    for (const e of xs) m.set(e.category, (m.get(e.category) ?? 0) + e.amount);
+    return m;
+  };
+  const curCats = byCat(curExp);
+  const prevCats = byCat(prevExp);
+
+  for (const [cat, amt] of curCats) {
+    const budget = settings.budgets[cat];
+    if (budget && budget > 0) {
+      if (amt > budget)
+        s.push({
+          level: 'danger',
+          text: `${cat}: ${fmtMoney(amt, c)} spent — over your ${fmtMoney(budget, c)} budget by ${fmtMoney(amt - budget, c)}.`,
+        });
+      else if (amt > budget * 0.8)
+        s.push({
+          level: 'warn',
+          text: `${cat}: ${fmtMoney(amt, c)} of ${fmtMoney(budget, c)} budget used (${Math.round((amt / budget) * 100)}%).`,
+        });
+    }
+    const p = prevCats.get(cat) ?? 0;
+    const floor = income ? income * 0.03 : 1000;
+    if (p > 0 && amt > p * 1.25 && amt - p >= floor)
+      s.push({
+        level: 'warn',
+        text: `${cat} spending is up ${Math.round((amt / p - 1) * 100)}% vs last month (${fmtMoney(p, c)} → ${fmtMoney(amt, c)}).`,
+      });
+  }
+
+  if (curTotal > 0 && curCats.size > 2) {
+    let topCat = '';
+    let topAmt = 0;
+    for (const [cat, amt] of curCats)
+      if (amt > topAmt) {
+        topCat = cat;
+        topAmt = amt;
+      }
+    const share = topAmt / curTotal;
+    if (share >= 0.35)
+      s.push({
+        level: 'warn',
+        text: `${topCat} is your biggest expense at ${Math.round(share * 100)}% of this month's spending (${fmtMoney(topAmt, c)}). Consider a budget cap for it in Settings.`,
+      });
+  }
+
+  if (prevTotal > 0 && curTotal > prevTotal * 1.2)
+    s.push({
+      level: 'warn',
+      text: `Total spending is up ${Math.round((curTotal / prevTotal - 1) * 100)}% vs last month.`,
+    });
+  else if (prevTotal > 0 && curTotal < prevTotal * 0.85)
+    s.push({
+      level: 'good',
+      text: `Spending is down ${Math.round((1 - curTotal / prevTotal) * 100)}% vs last month. Keep it up.`,
+    });
+
+  if (income > 0) {
+    const outflow = curTotal + emiTotal;
+    const saved = income - outflow;
+    const rate = (saved / income) * 100;
+    if (saved < 0)
+      s.push({
+        level: 'danger',
+        text: `This month's outflow (${fmtMoney(outflow, c)}) exceeds your income by ${fmtMoney(-saved, c)}.`,
+      });
+    else if (rate < settings.savingsTargetPct) {
+      const cut = (income * settings.savingsTargetPct) / 100 - saved;
+      s.push({
+        level: 'warn',
+        text: `Savings rate ${rate.toFixed(0)}% is below your ${settings.savingsTargetPct}% target. Cut ~${fmtMoney(cut, c)} of spending to get back on track.`,
+      });
+    } else
+      s.push({
+        level: 'good',
+        text: `Savings rate ${rate.toFixed(0)}% — on target (${settings.savingsTargetPct}%).`,
+      });
+
+    if (emiTotal > 0) {
+      const burden = (emiTotal / income) * 100;
+      if (burden > 50)
+        s.push({
+          level: 'danger',
+          text: `EMIs take ${burden.toFixed(0)}% of income — very high. Avoid new loans and prioritize the highest-interest EMI.`,
+        });
+      else if (burden > 40)
+        s.push({
+          level: 'warn',
+          text: `EMI burden is ${burden.toFixed(0)}% of income — above the recommended 40% limit.`,
+        });
+    }
+  }
+
+  // spending pace projection
+  const dayOfMonth = new Date().getDate();
+  const [cy, cm] = cur.split('-').map(Number);
+  const dim = new Date(cy, cm, 0).getDate();
+  const projected = Math.round(
+    (curTotal / Math.max(dayOfMonth, 1)) * dim
+  );
+  if (curTotal > 0) {
+    if (income > 0 && projected + emiTotal > income)
+      s.push({
+        level: 'warn',
+        text: `Pace check: ${fmtMoney(curTotal / dayOfMonth, c)}/day projects ~${fmtMoney(projected, c)} this month — plus EMIs that exceeds income. Slow down discretionary spend.`,
+      });
+    else
+      s.push({
+        level: 'info',
+        text: `Pace: ${fmtMoney(Math.round(curTotal / dayOfMonth), c)}/day — projected ~${fmtMoney(projected, c)} this month.`,
+      });
+  }
+
+  // EMI debits due within 3 days
+  for (const e of activeEmis) {
+    const day = new Date(e.date + 'T00:00:00').getDate();
+    const d = daysUntil(nextDebitIso(day));
+    if (d <= 3)
+      s.push({
+        level: d === 0 ? 'danger' : 'warn',
+        text: `${e.name} EMI ${fmtMoney(e.amount, c)} debits ${
+          d === 0 ? 'today' : `in ${d} day${d === 1 ? '' : 's'}`
+        } (the ${ordinalNum(day)}).`,
+      });
+  }
+
+  for (const e of activeEmis) {
+    if (!e.endDate) continue;
+    const m = monthsUntil(e.endDate);
+    if (m <= 3)
+      s.push({
+        level: 'good',
+        text: `${e.name} EMI ends in ${m} month${m === 1 ? '' : 's'} — freeing ${fmtMoney(e.amount, c)}/month. Redirect it to savings.`,
+      });
+  }
+
+  for (const g of goals) {
+    if (!g.deadline || g.savedAmount >= g.targetAmount) continue;
+    const mLeft = monthsUntil(g.deadline);
+    const remaining = g.targetAmount - g.savedAmount;
+    if (mLeft <= 0) {
+      s.push({
+        level: 'warn',
+        text: `Saving "${g.name}" passed its deadline — ${fmtMoney(remaining, c)} still to go.`,
+      });
+      continue;
+    }
+    const need = remaining / mLeft;
+    if (income > 0 && need > income * 0.4)
+      s.push({
+        level: 'warn',
+        text: `Saving "${g.name}" needs ${fmtMoney(need, c)}/month for ${mLeft} months — that may be too aggressive.`,
+      });
+    else
+      s.push({
+        level: 'info',
+        text: `Saving "${g.name}": put aside ${fmtMoney(need, c)}/month to hit the deadline.`,
+      });
+  }
+
+  const order = { danger: 0, warn: 1, info: 2, good: 3 };
+  return s.sort((a, b) => order[a.level] - order[b.level]);
+}
