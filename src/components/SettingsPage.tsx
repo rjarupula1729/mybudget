@@ -1,6 +1,7 @@
 import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { useBudget } from '../store';
 import { CATEGORIES, fmtMoney } from '../utils';
+import Lends from './Lends';
 
 const PRESET_CURRENCIES = ['₹', '$', '€', '£', '¥', 'د.إ', 'RM', 'R'];
 
@@ -279,6 +280,8 @@ export default function SettingsPage() {
           </button>
         </div>
       </details>
+
+      <Lends />
     </>
   );
 }

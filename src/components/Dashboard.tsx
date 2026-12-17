@@ -57,7 +57,15 @@ export default function Dashboard() {
     (e) => !e.endDate || monthsUntil(e.endDate) > 0
   );
   const emiTotal = activeEmis.reduce((a, e) => a + e.amount, 0);
-  const est = income - spent - emiTotal;
+  const netLent =
+    lents
+      .filter((l) => monthKey(l.date) === month)
+      .reduce((a, l) => a + l.amount, 0) -
+    lents
+      .flatMap((l) => l.repaid)
+      .filter((r) => monthKey(r.date) === month)
+      .reduce((a, r) => a + r.amount, 0);
+  const est = income - spent - emiTotal - netLent;
   const rate = income > 0 ? (est / income) * 100 : null;
 
   const slice = (entries: [string, number][]): Slice[] =>
@@ -109,6 +117,8 @@ export default function Dashboard() {
   if (spent > 0) allSlices.push({ label: 'Spent', value: spent, color: '#0d9488' });
   if (emiTotal > 0)
     allSlices.push({ label: 'EMIs', value: emiTotal, color: '#475569' });
+  if (netLent > 0)
+    allSlices.push({ label: 'Lent', value: netLent, color: '#d97706' });
   if (income > 0 && est > 0)
     allSlices.push({ label: 'Savings', value: est, color: '#16a34a' });
 
