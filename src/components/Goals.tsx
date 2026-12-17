@@ -3,7 +3,7 @@ import { useBudget } from '../store';
 import type { SavingsGoal } from '../types';
 import { fmtMoney, monthLabel, monthsUntil, todayISO } from '../utils';
 
-function GoalCard({
+function SavingCard({
   goal,
   onEdit,
 }: {
@@ -20,7 +20,6 @@ function GoalCard({
   const done = goal.savedAmount >= goal.targetAmount;
 
   const history = goal.history ?? [];
-  const opening = goal.savedAmount - history.reduce((a, h) => a + h.amount, 0);
 
   const add = (ev: FormEvent) => {
     ev.preventDefault();
@@ -96,31 +95,6 @@ function GoalCard({
             Add
           </button>
         </form>
-      )}
-      {(history.length > 0 || opening > 0) && (
-        <details className="ledger">
-          <summary>Ledger ({history.length + (opening > 0 ? 1 : 0)} entries)</summary>
-          {opening > 0 && (
-            <div className="row">
-              <div className="row-main">
-                <span className="row-note">Earlier savings</span>
-              </div>
-              <span className="amt">{fmtMoney(opening, c)}</span>
-            </div>
-          )}
-          {[...history]
-            .sort((a, b) => a.date.localeCompare(b.date))
-            .map((h, i) => (
-              <div className="row" key={i}>
-                <div className="row-main">
-                  <span className="row-note">
-                    <small className="muted">{h.date}</small>
-                  </span>
-                </div>
-                <span className="amt">+{fmtMoney(h.amount, c)}</span>
-              </div>
-            ))}
-        </details>
       )}
     </div>
   );
@@ -264,7 +238,7 @@ export default function Goals() {
         </p>
       )}
       {goals.map((g) => (
-        <GoalCard key={g.id} goal={g} onEdit={startEdit} />
+        <SavingCard key={g.id} goal={g} onEdit={startEdit} />
       ))}
     </>
   );

@@ -846,42 +846,6 @@ details.collapse[open] > summary::after {
   text-transform: uppercase;
 }
 
-/* ledger */
-details.ledger {
-  margin-top: 12px;
-}
-
-details.ledger summary {
-  cursor: pointer;
-  font-size: 10px;
-  font-weight: 600;
-  color: var(--teal-dark);
-  user-select: none;
-}
-
-.ledger-month {
-  font-size: 10px;
-  font-weight: 700;
-  color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  margin: 10px 0 0;
-  padding-bottom: 4px;
-  border-bottom: 1px solid var(--line);
-  display: flex;
-  justify-content: space-between;
-}
-
-.status-paid {
-  color: var(--good);
-  font-size: 10px;
-}
-
-.status-due {
-  color: var(--muted);
-  font-size: 10px;
-}
-
 /* bottom tab bar */
 .tabbar {
   position: fixed;

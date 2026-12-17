@@ -2,32 +2,16 @@ import { useState, type FormEvent } from 'react';
 import { useBudget } from '../store';
 import type { Emi } from '../types';
 import {
-  currentMonthKey,
   dayOrdinal,
   fmtMoney,
   monthKey,
   monthLabel,
   monthsBetween,
   monthsUntil,
-  shiftMonth,
   todayISO,
 } from '../utils';
 
 const isActive = (e: Emi) => !e.endDate || monthsUntil(e.endDate) > 0;
-
-/** Monthly payment rows from the first EMI month to the end (or +12 months if open-ended). */
-function schedule(e: Emi) {
-  const start = monthKey(e.date);
-  const cur = currentMonthKey();
-  const end = e.endDate ? monthKey(e.endDate) : shiftMonth(cur, 11);
-  const day = new Date(e.date + 'T00:00:00').getDate();
-  const todayDay = new Date().getDate();
-  const rows: { key: string; paid: boolean }[] = [];
-  for (let k = start; k <= end && rows.length < 720; k = shiftMonth(k, 1)) {
-    rows.push({ key: k, paid: k < cur || (k === cur && day <= todayDay) });
-  }
-  return rows;
-}
 
 export default function Emis() {
   const {
@@ -250,20 +234,6 @@ export default function Emis() {
                 </div>
               </>
             )}
-            <details className="ledger">
-              <summary>Payment ledger</summary>
-              {schedule(e).map((r) => (
-                <div className="row" key={r.key}>
-                  <div className="row-main">
-                    <span className="row-note">{monthLabel(r.key)}</span>
-                  </div>
-                  <span className="amt">{fmtMoney(e.amount, c)}</span>
-                  <span className={r.paid ? 'status-paid' : 'status-due'}>
-                    {r.paid ? 'paid' : 'upcoming'}
-                  </span>
-                </div>
-              ))}
-            </details>
           </div>
         );
       })}

@@ -9,7 +9,6 @@ import {
   currentMonthKey,
   fmtMoney,
   monthKey,
-  monthLabel,
   ordinalNum,
   todayISO,
 } from '../utils';
@@ -55,15 +54,6 @@ export default function Expenses({ sharedSms }: { sharedSms?: string | null }) {
     catTotals.set(e.category, (catTotals.get(e.category) ?? 0) + e.amount);
   const catRows = [...catTotals.entries()].sort((a, b) => b[1] - a[1]);
   const maxCat = catRows.length ? catRows[0][1] : 0;
-
-  // ledger: all expenses grouped by month (newest first)
-  const groups = new Map<string, typeof expenses>();
-  for (const e of [...expenses].sort((a, b) => b.date.localeCompare(a.date))) {
-    const k = monthKey(e.date);
-    const arr = groups.get(k) ?? [];
-    arr.push(e);
-    groups.set(k, arr);
-  }
 
   const resetForm = () => {
     setEditingId(null);
@@ -404,44 +394,6 @@ export default function Expenses({ sharedSms }: { sharedSms?: string | null }) {
             ))}
         </div>
       )}
-
-      <div className="card">
-        <h3>Ledger — all months</h3>
-        {groups.size === 0 ? (
-          <p className="muted">No expenses recorded yet.</p>
-        ) : (
-          [...groups].map(([k, items]) => {
-            const gTotal = items.reduce((a, e) => a + e.amount, 0);
-            return (
-              <div key={k}>
-                <div className="ledger-month">
-                  <span>{monthLabel(k)}</span>
-                  <span>{fmtMoney(gTotal, c)}</span>
-                </div>
-                {items.map((e) => (
-                  <div className="row" key={e.id}>
-                    <div className="row-main">
-                      <span className="chip">{e.category}</span>
-                      <span className="row-note">
-                        {e.note || '—'}
-                        <small className="muted"> {e.date}</small>
-                      </span>
-                    </div>
-                    <span className="amt">{fmtMoney(e.amount, c)}</span>
-                    <button
-                      className="btn icon"
-                      onClick={() => startEdit(e)}
-                      aria-label="Edit expense"
-                    >
-                      ✎
-                    </button>
-                  </div>
-                ))}
-              </div>
-            );
-          })
-        )}
-      </div>
     </>
   );
 }

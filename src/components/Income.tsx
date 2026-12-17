@@ -7,7 +7,6 @@ import {
   currentMonthKey,
   fmtMoney,
   monthKey,
-  monthLabel,
   ordinalNum,
   todayISO,
 } from '../utils';
@@ -35,15 +34,6 @@ export default function Income() {
     .filter((i) => monthKey(i.date) === month)
     .sort((a, b) => b.date.localeCompare(a.date));
   const total = monthInc.reduce((a, i) => a + i.amount, 0);
-
-  // ledger: all income grouped by month (newest first)
-  const groups = new Map<string, typeof incomes>();
-  for (const i of [...incomes].sort((a, b) => b.date.localeCompare(a.date))) {
-    const k = monthKey(i.date);
-    const arr = groups.get(k) ?? [];
-    arr.push(i);
-    groups.set(k, arr);
-  }
 
   const resetForm = () => {
     setEditingId(null);
@@ -215,43 +205,6 @@ export default function Income() {
             ))}
         </div>
       )}
-
-      <div className="card">
-        <h3>Ledger — all months</h3>
-        {groups.size === 0 ? (
-          <p className="muted">No income recorded yet.</p>
-        ) : (
-          [...groups].map(([k, items]) => {
-            const gTotal = items.reduce((a, i) => a + i.amount, 0);
-            return (
-              <div key={k}>
-                <div className="ledger-month">
-                  <span>{monthLabel(k)}</span>
-                  <span>{fmtMoney(gTotal, c)}</span>
-                </div>
-                {items.map((i) => (
-                  <div className="row" key={i.id}>
-                    <div className="row-main">
-                      <span className="chip">{i.source}</span>
-                      <span className="row-note">
-                        <small className="muted">{i.date}</small>
-                      </span>
-                    </div>
-                    <span className="amt">{fmtMoney(i.amount, c)}</span>
-                    <button
-                      className="btn icon"
-                      onClick={() => startEdit(i)}
-                      aria-label="Edit income"
-                    >
-                      ✎
-                    </button>
-                  </div>
-                ))}
-              </div>
-            );
-          })
-        )}
-      </div>
     </>
   );
 }
