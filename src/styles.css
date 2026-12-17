@@ -572,6 +572,17 @@ button.card.stat {
 .trend-seg {
   width: 100%;
   transition: height 0.3s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.seg-val {
+  font-size: 8px;
+  font-weight: 600;
+  color: rgb(255 255 255 / 0.92);
+  white-space: nowrap;
 }
 
 .trend-legend {
@@ -587,6 +598,47 @@ button.card.stat {
   display: inline-block;
   margin-right: 5px;
   vertical-align: -1px;
+}
+
+.chart-toggle {
+  display: flex;
+  gap: 4px;
+}
+
+.ct-btn {
+  font: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--muted);
+  border-radius: 8px;
+  padding: 3px 9px;
+  cursor: pointer;
+}
+
+.ct-btn.active {
+  background: var(--teal);
+  border-color: var(--teal);
+  color: #fff;
+}
+
+.linechart {
+  width: 100%;
+  height: 130px;
+  display: block;
+}
+
+.line-val {
+  font-size: 8px;
+  font-weight: 600;
+  fill: var(--muted);
+}
+
+.line-labels {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 12px;
 }
 
 .trend-label {

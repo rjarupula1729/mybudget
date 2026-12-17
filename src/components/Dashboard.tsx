@@ -45,6 +45,7 @@ export default function Dashboard() {
     updateGoal,
   } = useBudget();
   const [view, setView] = useState<View>('all');
+  const [chartType, setChartType] = useState<'bar' | 'line'>('bar');
   const [applied, setApplied] = useState<string[]>([]);
   const c = settings.currency;
   const month = currentMonthKey();
@@ -188,6 +189,25 @@ export default function Dashboard() {
     };
   });
   const tMax = Math.max(...trend.map((t) => t.total), 1);
+  const lMax = Math.max(
+    ...trend.flatMap((t) => t.segs.map((s) => s.value)),
+    1
+  );
+  const SERIES = [
+    { label: 'Spent', color: '#0d9488' },
+    { label: 'EMIs', color: '#475569' },
+    { label: 'Savings', color: '#16a34a' },
+  ];
+  const linePts = SERIES.map((s) =>
+    trend.map((t, i) => {
+      const v = t.segs.find((g) => g.label === s.label)?.value ?? 0;
+      return {
+        x: 20 + i * (260 / (trend.length - 1)),
+        y: 100 - (v / lMax) * 90,
+        v,
+      };
+    })
+  );
 
   const applyPlan = (name: string, amt: number) => {
     const entry = { date: todayISO(), amount: amt };
@@ -290,49 +310,115 @@ export default function Dashboard() {
       </div>
 
       <div className="card">
-        <h3>6-month trend</h3>
-        <div className="trend">
-          {trend.map((t) => {
-            const topIdx = t.segs.findIndex((s) => s.value > 0);
-            return (
-              <div className="trend-col" key={t.k}>
-                <span className="trend-amt">
-                  {t.total > 0 ? fmtCompact(t.total, c) : ''}
-                </span>
-                <div className="trend-bar-wrap">
-                  <div className="trend-stack">
-                    {t.segs.map(
-                      (s, i) =>
-                        s.value > 0 && (
-                          <div
-                            key={s.label}
-                            className="trend-seg"
-                            title={`${s.label}: ${fmtCompact(s.value, c)}`}
-                            style={{
-                              height: `${(s.value / tMax) * 100}%`,
-                              background:
-                                t.k === month && s.label === 'Spent'
-                                  ? 'var(--teal-dark)'
-                                  : s.color,
-                              borderRadius:
-                                i === topIdx ? '6px 6px 0 0' : undefined,
-                            }}
-                          />
-                        )
-                    )}
-                  </div>
-                </div>
-                <span className="trend-label">{monthShort(t.k)}</span>
-              </div>
-            );
-          })}
+        <div className="chart-head">
+          <h3>6-month trend</h3>
+          <div className="chart-toggle">
+            {(['bar', 'line'] as const).map((t) => (
+              <button
+                key={t}
+                className={chartType === t ? 'ct-btn active' : 'ct-btn'}
+                onClick={() => setChartType(t)}
+              >
+                {t === 'bar' ? 'Bars' : 'Line'}
+              </button>
+            ))}
+          </div>
         </div>
+        {chartType === 'bar' ? (
+          <div className="trend">
+            {trend.map((t) => {
+              const topIdx = t.segs.findIndex((s) => s.value > 0);
+              return (
+                <div className="trend-col" key={t.k}>
+                  <span className="trend-amt">
+                    {t.total > 0 ? fmtCompact(t.total, c) : ''}
+                  </span>
+                  <div className="trend-bar-wrap">
+                    <div className="trend-stack">
+                      {t.segs.map(
+                        (s, i) =>
+                          s.value > 0 && (
+                            <div
+                              key={s.label}
+                              className="trend-seg"
+                              title={`${s.label}: ${fmtCompact(s.value, c)}`}
+                              style={{
+                                height: `${(s.value / tMax) * 100}%`,
+                                background:
+                                  t.k === month && s.label === 'Spent'
+                                    ? 'var(--teal-dark)'
+                                    : s.color,
+                                borderRadius:
+                                  i === topIdx ? '6px 6px 0 0' : undefined,
+                              }}
+                            >
+                              {(s.value / tMax) * 100 >= 9 && (
+                                <span className="seg-val">
+                                  {fmtCompact(s.value, c)}
+                                </span>
+                              )}
+                            </div>
+                          )
+                      )}
+                    </div>
+                  </div>
+                  <span className="trend-label">{monthShort(t.k)}</span>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="trend-line-wrap">
+            <svg viewBox="0 0 300 112" className="linechart">
+              {linePts.map((pts, si) => (
+                <g key={SERIES[si].label}>
+                  <polyline
+                    fill="none"
+                    stroke={SERIES[si].color}
+                    strokeWidth="2.5"
+                    strokeLinejoin="round"
+                    points={pts.map((p) => `${p.x},${p.y}`).join(' ')}
+                  />
+                  {pts.map((p, i) => (
+                    <g key={i}>
+                      {p.v > 0 && (
+                        <text
+                          x={p.x}
+                          y={Math.max(p.y - 7, 8)}
+                          textAnchor="middle"
+                          className="line-val"
+                        >
+                          {fmtCompact(p.v, c)}
+                        </text>
+                      )}
+                      <circle
+                        cx={p.x}
+                        cy={p.y}
+                        r="3.5"
+                        fill="#fff"
+                        stroke={SERIES[si].color}
+                        strokeWidth="2"
+                      >
+                        <title>
+                          {`${SERIES[si].label} ${monthShort(trend[i].k)}: ${fmtCompact(p.v, c)}`}
+                        </title>
+                      </circle>
+                    </g>
+                  ))}
+                </g>
+              ))}
+            </svg>
+            <div className="line-labels">
+              {trend.map((t) => (
+                <span key={t.k} className="trend-label">
+                  {monthShort(t.k)}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
         <div className="trend-legend">
-          {[
-            { label: 'Spent', color: '#0d9488' },
-            { label: 'EMIs', color: '#475569' },
-            { label: 'Savings', color: '#16a34a' },
-          ].map((l) => (
+          {SERIES.map((l) => (
             <span key={l.label}>
               <span className="dot" style={{ background: l.color }} />
               {l.label}
