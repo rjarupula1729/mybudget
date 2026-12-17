@@ -155,9 +155,6 @@ export function downloadLedgerPdf(
     const rows: string[][] = [];
     for (let mm = 1; mm <= curMonth; mm++) {
       const k = `${year}-${String(mm).padStart(2, '0')}`;
-      const i = data.incomes
-        .filter((x) => x.date.startsWith(k))
-        .reduce((a, x) => a + x.amount, 0);
       const e = data.expenses
         .filter((x) => x.date.startsWith(k))
         .reduce((a, x) => a + x.amount, 0);
