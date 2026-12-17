@@ -33,6 +33,7 @@ export default function Expenses({
   const c = settings.currency;
   const [month, setMonth] = useState(currentMonthKey());
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [dupeId, setDupeId] = useState<string | null>(null);
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState(todayISO());
   const [category, setCategory] = useState(CATEGORIES[0]);
@@ -105,6 +106,21 @@ export default function Expenses({
       });
       resetForm();
     } else {
+      const dupe = expenses.find(
+        (e) => monthKey(e.date) === monthKey(date) && e.category === category
+      );
+      if (dupe) {
+        setMonth(monthKey(dupe.date));
+        setDupeId(dupe.id);
+        setSearch('');
+        window.setTimeout(() => {
+          document
+            .getElementById(`exp-${dupe.id}`)
+            ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }, 50);
+        window.setTimeout(() => setDupeId(null), 2600);
+        return;
+      }
       addExpense({ date, amount: amt, category, note: note.trim() });
       if (repeat)
         addRecurring({
@@ -368,7 +384,11 @@ export default function Expenses({
           </p>
         ) : (
           shown.map((e) => (
-            <div className="row" key={e.id}>
+            <div
+              className={e.id === dupeId ? 'row row-dupe' : 'row'}
+              id={`exp-${e.id}`}
+              key={e.id}
+            >
               <div className="row-main">
                 <span className="chip">{e.category}</span>
                 <span className="row-note">

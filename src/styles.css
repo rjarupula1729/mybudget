@@ -483,6 +483,21 @@ select:focus {
   margin-bottom: 8px;
 }
 
+@keyframes dupe-flash {
+  0%,
+  70% {
+    background: #fee2e2;
+  }
+  100% {
+    background: transparent;
+  }
+}
+
+.row-dupe {
+  animation: dupe-flash 2.5s;
+  border-radius: 8px;
+}
+
 .amt {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
