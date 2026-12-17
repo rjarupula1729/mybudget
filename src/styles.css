@@ -655,6 +655,46 @@ button.card.stat {
   background: #fef3c7;
 }
 
+/* service-worker update banner */
+.sw-banner {
+  position: fixed;
+  left: 50%;
+  bottom: 76px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  background: #1e293b;
+  color: #fff;
+  font-size: 12px;
+  border-radius: 12px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.25);
+  z-index: 50;
+  max-width: 92vw;
+  white-space: nowrap;
+}
+
+.sw-toast {
+  background: var(--teal-dark);
+}
+
+.sw-banner-btn {
+  font: inherit;
+  font-weight: 600;
+  border: none;
+  border-radius: 8px;
+  padding: 5px 10px;
+  background: var(--teal);
+  color: #fff;
+  cursor: pointer;
+}
+
+.sw-banner-btn.ghost {
+  background: transparent;
+  color: #cbd5e1;
+}
+
 .topup {
   display: flex;
   gap: 6px;
