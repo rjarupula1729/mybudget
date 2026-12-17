@@ -11,6 +11,7 @@ export default function SettingsPage() {
     emis,
     goals,
     recurring,
+    lents,
     settings,
     setSettings,
     exportData,
@@ -214,7 +215,15 @@ export default function SettingsPage() {
             onClick={() =>
               import('../report').then((r) =>
                 r.downloadLedgerPdf(
-                  { expenses, incomes, emis, goals, recurring, settings },
+                  {
+                    expenses,
+                    incomes,
+                    emis,
+                    goals,
+                    recurring,
+                    lents,
+                    settings,
+                  },
                   'month'
                 )
               )
@@ -227,7 +236,15 @@ export default function SettingsPage() {
             onClick={() =>
               import('../report').then((r) =>
                 r.downloadLedgerPdf(
-                  { expenses, incomes, emis, goals, recurring, settings },
+                  {
+                    expenses,
+                    incomes,
+                    emis,
+                    goals,
+                    recurring,
+                    lents,
+                    settings,
+                  },
                   'year'
                 )
               )

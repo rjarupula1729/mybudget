@@ -10,6 +10,7 @@ import type {
   Emi,
   Expense,
   Income,
+  Lent,
   RecurringItem,
   SavingsGoal,
   Settings,
@@ -73,6 +74,10 @@ interface BudgetState {
   recurring: RecurringItem[];
   addRecurring: (r: Omit<RecurringItem, 'id'>) => void;
   deleteRecurring: (id: string) => void;
+  lents: Lent[];
+  addLent: (l: Omit<Lent, 'id' | 'repaid'>) => void;
+  addRepayment: (id: string, date: string, amount: number) => void;
+  deleteLent: (id: string) => void;
   setSettings: (s: Settings) => void;
   exportData: () => string;
   importData: (json: string) => boolean;
@@ -90,6 +95,7 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
     'mb:recurring',
     []
   );
+  const [lents, setLents] = usePersistent<Lent[]>('mb:lents', []);
   const [settings, setSettingsState] = usePersistent<Settings>(
     'mb:settings',
     DEFAULT_SETTINGS
@@ -171,10 +177,20 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
     addRecurring: (r) => setRecurring((xs) => [...xs, { ...r, id: uid() }]),
     deleteRecurring: (id) =>
       setRecurring((xs) => xs.filter((r) => r.id !== id)),
+    lents,
+    addLent: (l) =>
+      setLents((xs) => [...xs, { ...l, repaid: [], id: uid() }]),
+    addRepayment: (id, date, amount) =>
+      setLents((xs) =>
+        xs.map((l) =>
+          l.id === id ? { ...l, repaid: [...l.repaid, { date, amount }] } : l
+        )
+      ),
+    deleteLent: (id) => setLents((xs) => xs.filter((l) => l.id !== id)),
     setSettings: setSettingsState,
     exportData: () =>
       JSON.stringify(
-        { expenses, incomes, emis, goals, recurring, settings },
+        { expenses, incomes, emis, goals, recurring, lents, settings },
         null,
         2
       ),
@@ -193,6 +209,7 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
         if (Array.isArray(d.emis)) setEmis(d.emis);
         if (Array.isArray(d.goals)) setGoals(d.goals);
         if (Array.isArray(d.recurring)) setRecurring(d.recurring);
+        if (Array.isArray(d.lents)) setLents(d.lents);
         if (d.settings)
           setSettingsState({ ...DEFAULT_SETTINGS, ...d.settings });
         return true;
@@ -206,6 +223,7 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
       setEmis([]);
       setGoals([]);
       setRecurring([]);
+      setLents([]);
       setSettingsState(DEFAULT_SETTINGS);
     },
   };

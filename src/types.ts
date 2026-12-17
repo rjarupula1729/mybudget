@@ -40,6 +40,15 @@ export interface SavingsGoal {
   history?: { date: string; amount: number }[]; // contribution ledger
 }
 
+export interface Lent {
+  id: string;
+  person: string;
+  amount: number; // total lent
+  date: string; // ISO yyyy-mm-dd — when lent
+  note: string;
+  repaid: { date: string; amount: number }[]; // partial repayments
+}
+
 export interface Settings {
   currency: string; // symbol shown before amounts, e.g. ₹ $
   monthlyIncome: number;
@@ -53,5 +62,6 @@ export interface BudgetData {
   emis: Emi[];
   goals: SavingsGoal[];
   recurring: RecurringItem[];
+  lents: Lent[];
   settings: Settings;
 }

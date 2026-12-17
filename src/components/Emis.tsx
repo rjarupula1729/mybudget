@@ -30,13 +30,21 @@ function schedule(e: Emi) {
 }
 
 export default function Emis() {
-  const { emis, addEmi, updateEmi, deleteEmi, settings } = useBudget();
+  const {
+    emis,
+    addEmi,
+    updateEmi,
+    deleteEmi,
+    addRecurring,
+    settings,
+  } = useBudget();
   const c = settings.currency;
   const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState(todayISO());
   const [endDate, setEndDate] = useState('');
+  const [logExpense, setLogExpense] = useState(false);
 
   const active = emis.filter(isActive);
   const finished = emis.filter((e) => !isActive(e));
@@ -79,6 +87,15 @@ export default function Emis() {
       resetForm();
     } else {
       addEmi(fields);
+      if (logExpense)
+        addRecurring({
+          kind: 'expense',
+          label: name.trim(),
+          amount: amt,
+          note: 'EMI',
+          dayOfMonth: new Date(date + 'T00:00:00').getDate(),
+          lastGenerated: monthKey(date),
+        });
       resetForm();
     }
   };
@@ -145,6 +162,16 @@ export default function Emis() {
               onChange={(e) => setEndDate(e.target.value)}
             />
           </label>
+          {!editingId && (
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={logExpense}
+                onChange={(e) => setLogExpense(e.target.checked)}
+              />
+              Repeat monthly (e.g. EMI)
+            </label>
+          )}
           <div className="btn-row">
             <button className="btn" type="submit">
               {editingId ? 'Update EMI' : 'Add EMI'}

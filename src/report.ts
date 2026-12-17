@@ -179,6 +179,23 @@ export function downloadLedgerPdf(
     ])
   );
 
+  if (data.lents?.length) {
+    section('Money lent');
+    table(
+      ['Person', 'Lent', 'Repaid', 'Pending', 'On'],
+      data.lents.map((l) => {
+        const repaid = l.repaid.reduce((a, r) => a + r.amount, 0);
+        return [
+          l.person,
+          m(l.amount),
+          m(repaid),
+          m(l.amount - repaid),
+          l.date,
+        ];
+      })
+    );
+  }
+
   if (data.recurring.length) {
     section('Repeating entries');
     table(

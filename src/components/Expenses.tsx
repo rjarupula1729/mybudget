@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useBudget } from '../store';
 import type { Expense } from '../types';
+import { parseSmsText, type ParsedTxn } from '../sms';
 import { MonthNav } from './MonthNav';
 import {
   CATEGORIES,
@@ -13,7 +14,7 @@ import {
   todayISO,
 } from '../utils';
 
-export default function Expenses() {
+export default function Expenses({ sharedSms }: { sharedSms?: string | null }) {
   const {
     expenses,
     addExpense,
@@ -32,6 +33,17 @@ export default function Expenses() {
   const [category, setCategory] = useState(CATEGORIES[0]);
   const [note, setNote] = useState('');
   const [repeat, setRepeat] = useState(false);
+  const [smsText, setSmsText] = useState(sharedSms ?? '');
+  const [smsOpen, setSmsOpen] = useState(!!sharedSms);
+  const [parsed, setParsed] = useState<
+    { t: ParsedTxn; include: boolean }[] | null
+  >(() => {
+    if (!sharedSms) return null;
+    return parseSmsText(sharedSms).map((t) => ({
+      t,
+      include: t.kind === 'debit',
+    }));
+  });
 
   const monthExp = expenses
     .filter((e) => monthKey(e.date) === month)
@@ -99,6 +111,34 @@ export default function Expenses() {
       setRepeat(false);
     }
     setMonth(monthKey(date));
+  };
+
+  const runParse = () => {
+    const found = parseSmsText(smsText);
+    setParsed(
+      found.map((t) => ({ t, include: t.kind === 'debit' }))
+    );
+  };
+
+  const addParsed = () => {
+    if (!parsed) return;
+    const chosen = parsed.filter((p) => p.include && p.t.kind === 'debit');
+    for (const { t } of chosen) {
+      const bits = [
+        t.merchant || 'SMS import',
+        t.bank,
+        t.instrument !== 'Unknown' ? t.instrument : '',
+      ].filter(Boolean);
+      addExpense({
+        date: t.date,
+        amount: t.amount,
+        category: 'Online paid',
+        note: bits.join(' · '),
+      });
+      setMonth(monthKey(t.date));
+    }
+    setParsed(null);
+    setSmsText('');
   };
 
   return (
@@ -175,6 +215,88 @@ export default function Expenses() {
           </div>
         </form>
       </div>
+
+      <details
+        className="card collapse"
+        open={smsOpen}
+        onToggle={(e) => setSmsOpen(e.currentTarget.open)}
+      >
+        <summary>
+          <h3>Import bank SMS</h3>
+        </summary>
+        <p className="muted small">
+          Paste transaction SMS text — debits become expenses under
+          “Online paid”, tagged SB account or credit card.
+        </p>
+        <textarea
+          className="sms-text"
+          rows={4}
+          placeholder="e.g. Rs.1,250.00 debited from A/c XX1234 on 15-Dec-26 at AMAZON.IN. Avl Bal Rs…"
+          value={smsText}
+          onChange={(e) => setSmsText(e.target.value)}
+        />
+        <div className="btn-row">
+          <button
+            className="btn secondary"
+            onClick={runParse}
+            disabled={!smsText.trim()}
+          >
+            Parse messages
+          </button>
+          {parsed && parsed.some((p) => p.include) && (
+            <button className="btn" onClick={addParsed}>
+              Add {parsed.filter((p) => p.include).length} expense
+              {parsed.filter((p) => p.include).length > 1 ? 's' : ''}
+            </button>
+          )}
+        </div>
+        {parsed && parsed.length === 0 && (
+          <p className="muted small">No transactions found in that text.</p>
+        )}
+        {parsed &&
+          parsed.map((p, i) => (
+            <label className="row sms-row" key={i}>
+              <input
+                type="checkbox"
+                checked={p.include}
+                disabled={p.t.kind === 'credit'}
+                onChange={(e) =>
+                  setParsed(
+                    parsed.map((x, j) =>
+                      j === i ? { ...x, include: e.target.checked } : x
+                    )
+                  )
+                }
+              />
+              <div className="row-main">
+                <span
+                  className={`chip ${
+                    p.t.instrument === 'Credit card'
+                      ? 'chip-cc'
+                      : p.t.instrument === 'SB account'
+                        ? 'chip-sb'
+                        : ''
+                  }`}
+                >
+                  {p.t.kind === 'credit'
+                    ? 'Credit'
+                    : p.t.instrument === 'Unknown'
+                      ? 'Card?'
+                      : p.t.instrument}
+                </span>
+                <span className="row-note">
+                  {p.t.merchant || p.t.raw}
+                  <small className="muted">
+                    {' '}
+                    {p.t.date}
+                    {p.t.bank ? ` · ${p.t.bank}` : ''}
+                  </small>
+                </span>
+              </div>
+              <span className="amt">{fmtMoney(p.t.amount, c)}</span>
+            </label>
+          ))}
+      </details>
 
       <div className="card">
         <h3>

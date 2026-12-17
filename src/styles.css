@@ -364,6 +364,33 @@ select:focus {
   align-self: flex-start;
 }
 
+.chip-cc {
+  color: #7c3aed;
+  background: #f1e7fd;
+}
+
+.sms-text {
+  width: 100%;
+  font: inherit;
+  font-size: 12px;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  resize: vertical;
+  margin-bottom: 10px;
+}
+
+.sms-row {
+  cursor: pointer;
+  align-items: flex-start;
+}
+
+.sms-row input[type='checkbox'] {
+  margin-top: 3px;
+  flex-shrink: 0;
+}
+
 .amt {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -621,6 +648,11 @@ button.card.stat {
   border-radius: 99px;
   padding: 3px 8px;
   white-space: nowrap;
+}
+
+.badge-warn {
+  color: #92400e;
+  background: #fef3c7;
 }
 
 .topup {

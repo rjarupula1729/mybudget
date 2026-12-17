@@ -20,6 +20,15 @@ export default defineConfig({
         orientation: 'portrait',
         start_url: '.',
         scope: '.',
+        share_target: {
+          action: '.',
+          method: 'GET',
+          params: {
+            title: 'title',
+            text: 'shared_text',
+            url: 'url',
+          },
+        },
         icons: [
           {
             src: 'icons/icon-192.png',

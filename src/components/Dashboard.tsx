@@ -34,8 +34,16 @@ const VIEW_META: Record<View, { title: string; empty: string }> = {
 };
 
 export default function Dashboard() {
-  const { expenses, incomes, emis, goals, settings, addGoal, updateGoal } =
-    useBudget();
+  const {
+    expenses,
+    incomes,
+    emis,
+    goals,
+    lents,
+    settings,
+    addGoal,
+    updateGoal,
+  } = useBudget();
   const [view, setView] = useState<View>('all');
   const [applied, setApplied] = useState<string[]>([]);
   const c = settings.currency;
@@ -126,6 +134,19 @@ export default function Dashboard() {
   const toggle = (v: View) => setView((prev) => (prev === v ? 'all' : v));
 
   const sugs = buildSuggestions(expenses, incomes, emis, goals, settings);
+  for (const l of lents) {
+    const pending =
+      l.amount - l.repaid.reduce((a, r) => a + r.amount, 0);
+    if (pending <= 0) continue;
+    const days = Math.floor(
+      (Date.now() - new Date(l.date + 'T00:00:00').getTime()) / 86_400_000
+    );
+    if (days >= 15)
+      sugs.push({
+        level: 'warn',
+        text: `${fmtMoney(pending, c)} owed by ${l.person} — ${days} days since lent (follow-up #${Math.floor(days / 15)} due).`,
+      });
+  }
 
   // 6-month trend — stacked: savings (top) + EMIs + spent (bottom)
   const trend = Array.from({ length: 6 }, (_, i) =>

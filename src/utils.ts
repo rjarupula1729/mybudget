@@ -12,6 +12,7 @@ export const CATEGORIES = [
   'Education',
   'Entertainment',
   'Travel',
+  'Online paid',
   'Other',
 ];
 
