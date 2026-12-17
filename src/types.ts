@@ -37,7 +37,7 @@ export interface SavingsGoal {
   targetAmount: number;
   savedAmount: number;
   deadline?: string; // ISO yyyy-mm-dd
-  history?: { date: string; amount: number }[]; // contribution ledger
+  history?: { date: string; amount: number; note?: string }[]; // contribution ledger
 }
 
 export interface Lent {
@@ -51,7 +51,6 @@ export interface Lent {
 
 export interface Settings {
   currency: string; // symbol shown before amounts, e.g. ₹ $
-  monthlyIncome: number;
   savingsTargetPct: number; // e.g. 20
   budgets: Record<string, number>; // per-category monthly limits
 }

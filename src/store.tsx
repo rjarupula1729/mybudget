@@ -24,7 +24,6 @@ import {
 
 export const DEFAULT_SETTINGS: Settings = {
   currency: '₹',
-  monthlyIncome: 0,
   savingsTargetPct: 20,
   budgets: {},
 };

@@ -3,6 +3,7 @@ import { useBudget } from '../store';
 import { buildSuggestions } from '../suggestions';
 import {
   PALETTE,
+  bankedSavings,
   currentMonthKey,
   daysInMonth,
   fmtCompact,
@@ -53,7 +54,7 @@ export default function Dashboard() {
 
   const monthExp = expenses.filter((e) => monthKey(e.date) === month);
   const monthInc = incomes.filter((i) => monthKey(i.date) === month);
-  const income = incomeForMonth(month, incomes, settings.monthlyIncome);
+  const income = incomeForMonth(month, incomes);
   const spent = monthExp.reduce((a, e) => a + e.amount, 0);
   const activeEmis = emis.filter(
     (e) => !e.endDate || monthsUntil(e.endDate) > 0
@@ -67,8 +68,18 @@ export default function Dashboard() {
       .flatMap((l) => l.repaid)
       .filter((r) => monthKey(r.date) === month)
       .reduce((a, r) => a + r.amount, 0);
-  const est = income - spent - emiTotal - netLent;
-  const rate = income > 0 ? (est / income) * 100 : null;
+  const estMonth = income - spent - emiTotal - netLent;
+  // banked savings: this month's leftover compounds with all prior months
+  const firstKey = [...expenses, ...incomes, ...emis, ...lents].reduce(
+    (min, x) => {
+      const k = monthKey(x.date);
+      return k < min ? k : min;
+    },
+    month
+  );
+  const est = bankedSavings(expenses, incomes, emis, lents, month);
+  const rate = income > 0 ? (estMonth / income) * 100 : null;
+  const momDelta = firstKey < month ? estMonth : null;
 
   const slice = (entries: [string, number][]): Slice[] =>
     entries
@@ -113,16 +124,16 @@ export default function Dashboard() {
       color: '#94a3b8',
     });
   if (!fundedGoals.length && est > 0)
-    savingsSlices.push({ label: 'Savings', value: est, color: '#16a34a' });
+    savingsSlices.push({ label: 'Banked', value: est, color: '#16a34a' });
 
   const allSlices: Slice[] = [];
-  if (spent > 0) allSlices.push({ label: 'Spent', value: spent, color: '#0d9488' });
+  if (spent > 0) allSlices.push({ label: 'Expenses', value: spent, color: '#0d9488' });
   if (emiTotal > 0)
     allSlices.push({ label: 'EMIs', value: emiTotal, color: '#475569' });
   if (netLent > 0)
     allSlices.push({ label: 'Lent', value: netLent, color: '#d97706' });
-  if (income > 0 && est > 0)
-    allSlices.push({ label: 'Savings', value: est, color: '#16a34a' });
+  if (income > 0 && estMonth > 0)
+    allSlices.push({ label: 'Savings', value: estMonth, color: '#16a34a' });
 
   const views: Record<View, { slices: Slice[]; center: string }> = {
     all: {
@@ -174,31 +185,29 @@ export default function Dashboard() {
           (!e.endDate || monthKey(e.endDate) >= k)
       )
       .reduce((a, e) => a + e.amount, 0);
-    const sv = Math.max(
-      incomeForMonth(k, incomes, settings.monthlyIncome) - sp - em,
-      0
-    );
+    const inc = incomeForMonth(k, incomes);
+    const sv = Math.max(inc - sp - em, 0);
     return {
       k,
       total: sp + em + sv,
-      inc: incomeForMonth(k, incomes, settings.monthlyIncome),
+      inc,
       // render order top → bottom
       segs: [
         { label: 'Savings', value: sv, color: '#16a34a' },
         { label: 'EMIs', value: em, color: '#475569' },
-        { label: 'Spent', value: sp, color: '#0d9488' },
+        { label: 'Expenses', value: sp, color: '#0d9488' },
       ],
     };
   });
   const tMax = Math.max(...trend.map((t) => t.total), 1);
   const SERIES = [
-    { label: 'Spent', color: '#0d9488' },
+    { label: 'Expenses', color: '#0d9488' },
     { label: 'EMIs', color: '#475569' },
     { label: 'Savings', color: '#16a34a' },
     { label: 'Income', color: '#2563eb' },
   ];
   const SEL_LABEL: Record<string, string> = {
-    spent: 'Spent',
+    spent: 'Expenses',
     emis: 'EMIs',
     savings: 'Savings',
     income: 'Income',
@@ -303,7 +312,11 @@ export default function Dashboard() {
   );
 
   const applyPlan = (name: string, amt: number) => {
-    const entry = { date: todayISO(), amount: amt };
+    const entry = {
+      date: todayISO(),
+      amount: amt,
+      note: 'Suggested split',
+    };
     const g = goals.find(
       (x) => x.name.toLowerCase() === name.toLowerCase()
     );
@@ -315,7 +328,7 @@ export default function Dashboard() {
     else
       addGoal({
         name,
-        targetAmount: amt * 12, // a year of this contribution
+        targetAmount: 0, // no target — just accumulate
         savedAmount: amt,
         history: [entry],
       });
@@ -352,13 +365,24 @@ export default function Dashboard() {
             )}
           </>
         )}
-        {statBtn('spent', 'Spent', fmtMoney(spent, c))}
+        {statBtn('spent', 'Expenses', fmtMoney(spent, c))}
         {statBtn('emis', 'EMIs / month', fmtMoney(emiTotal, c))}
         {statBtn(
           'savings',
           'Est. savings',
           <span style={{ color: est < 0 ? 'var(--danger)' : 'var(--good)' }}>
             {income ? fmtMoney(est, c) : '—'}
+            {momDelta !== null && (
+              <small
+                className="stat-sub"
+                style={{
+                  color: momDelta >= 0 ? 'var(--good)' : 'var(--danger)',
+                }}
+              >
+                {momDelta >= 0 ? '▲' : '▼'}
+                {fmtCompact(Math.abs(momDelta), c)} MoM
+              </small>
+            )}
             {rate !== null && (
               <small className="stat-sub">{rate.toFixed(0)}% rate</small>
             )}
@@ -375,13 +399,15 @@ export default function Dashboard() {
               <span className="stat-label">Safe to spend</span>
               <span
                 className="stat-value"
-                style={{ color: est > 0 ? undefined : 'var(--danger)' }}
+                style={{ color: estMonth > 0 ? undefined : 'var(--danger)' }}
               >
-                {est > 0 ? `${fmtMoney(Math.floor(est / daysLeft), c)}/day` : 'Over budget'}
+                {estMonth > 0
+                  ? `${fmtMoney(Math.floor(estMonth / daysLeft), c)}/day`
+                  : 'Over budget'}
               </span>
               <small className="stat-sub">
                 {daysLeft} day{daysLeft === 1 ? '' : 's'} left in{' '}
-                {monthShort(month)} · uncommitted money
+                {monthShort(month)} · {fmtMoney(Math.max(est, 0), c)} banked
               </small>
             </div>
           );
@@ -470,7 +496,7 @@ export default function Dashboard() {
                               style={{
                                 height: `${(s.value / colMax) * 100}%`,
                                 background:
-                                  t.k === month && s.label === 'Spent'
+                                  t.k === month && s.label === 'Expenses'
                                     ? 'var(--teal-dark)'
                                     : s.color,
                                 borderRadius:
@@ -554,10 +580,10 @@ export default function Dashboard() {
 
       <div className="card">
         <h3>Where to control</h3>
-        {income > 0 && est > 0 && (
+        {income > 0 && estMonth > 0 && (
           <div className="plan">
             <p className="muted small">
-              Suggested split of this month's {fmtMoney(est, c)} leftover:
+              Suggested split of this month's {fmtMoney(estMonth, c)} leftover:
             </p>
             {SAVINGS_PLAN.map((p) => {
               const amt = Math.round((est * p.pct) / 100);

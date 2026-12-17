@@ -34,9 +34,11 @@ export default function Expenses({
   const [month, setMonth] = useState(currentMonthKey());
   const [editingId, setEditingId] = useState<string | null>(null);
   const [dupeId, setDupeId] = useState<string | null>(null);
+  const [dupeMsg, setDupeMsg] = useState<string | null>(null);
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState(todayISO());
   const [category, setCategory] = useState(CATEGORIES[0]);
+  const [customCat, setCustomCat] = useState('');
   const [note, setNote] = useState('');
   const [repeat, setRepeat] = useState(false);
   const [search, setSearch] = useState('');
@@ -69,6 +71,10 @@ export default function Expenses({
     : monthExp;
   const total = monthExp.reduce((a, e) => a + e.amount, 0);
 
+  const extraCats = [
+    ...new Set(expenses.map((e) => e.category)),
+  ].filter((cat) => !(CATEGORIES as readonly string[]).includes(cat));
+
   const catTotals = new Map<string, number>();
   for (const e of monthExp)
     catTotals.set(e.category, (catTotals.get(e.category) ?? 0) + e.amount);
@@ -81,6 +87,7 @@ export default function Expenses({
     setNote('');
     setDate(todayISO());
     setCategory(CATEGORIES[0]);
+    setCustomCat('');
     setRepeat(false);
   };
 
@@ -89,6 +96,11 @@ export default function Expenses({
     setAmount(String(e.amount));
     setDate(e.date);
     setCategory(e.category);
+    setCustomCat(
+      CATEGORIES.includes(e.category as (typeof CATEGORIES)[number])
+        ? ''
+        : e.category
+    );
     setNote(e.note);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -96,23 +108,32 @@ export default function Expenses({
   const submit = (ev: FormEvent) => {
     ev.preventDefault();
     const amt = parseFloat(amount);
-    if (!amt || amt <= 0 || !date) return;
+    const cat =
+      category === 'Other' && customCat.trim() ? customCat.trim() : category;
+    if (!amt || amt <= 0 || !date || !cat) return;
     if (editingId) {
       updateExpense(editingId, {
         date,
         amount: amt,
-        category,
+        category: cat,
         note: note.trim(),
       });
       resetForm();
     } else {
       const dupe = expenses.find(
-        (e) => monthKey(e.date) === monthKey(date) && e.category === category
+        (e) =>
+          CATEGORIES.includes(cat as (typeof CATEGORIES)[number]) &&
+          monthKey(e.date) === monthKey(date) &&
+          e.category === cat
       );
       if (dupe) {
         setMonth(monthKey(dupe.date));
         setDupeId(dupe.id);
         setSearch('');
+        setDupeMsg(
+          `${cat} already added this month — edit it, or use Other with a custom name.`
+        );
+        window.setTimeout(() => setDupeMsg(null), 4000);
         window.setTimeout(() => {
           document
             .getElementById(`exp-${dupe.id}`)
@@ -121,11 +142,11 @@ export default function Expenses({
         window.setTimeout(() => setDupeId(null), 2600);
         return;
       }
-      addExpense({ date, amount: amt, category, note: note.trim() });
+      addExpense({ date, amount: amt, category: cat, note: note.trim() });
       if (repeat)
         addRecurring({
           kind: 'expense',
-          label: category,
+          label: cat,
           amount: amt,
           note: note.trim(),
           dayOfMonth: new Date(date + 'T00:00:00').getDate(),
@@ -204,7 +225,7 @@ export default function Expenses({
               value={category}
               onChange={(e) => setCategory(e.target.value)}
             >
-              {CATEGORIES.map((cat) => (
+              {[...CATEGORIES, ...extraCats].map((cat) => (
                 <option key={cat}>{cat}</option>
               ))}
             </select>
@@ -214,6 +235,14 @@ export default function Expenses({
               value={note}
               onChange={(e) => setNote(e.target.value)}
             />
+            {category === 'Other' && (
+              <input
+                type="text"
+                placeholder="Name it (e.g. Gift) — saved to your list"
+                value={customCat}
+                onChange={(e) => setCustomCat(e.target.value)}
+              />
+            )}
           </div>
           {!editingId && (
             <label className="check">
@@ -225,6 +254,7 @@ export default function Expenses({
               Repeat monthly (e.g. rent, subscription)
             </label>
           )}
+          {dupeMsg && <p className="dupe-msg">{dupeMsg}</p>}
           <div className="btn-row">
             <button className="btn" type="submit">
               {editingId ? 'Update expense' : 'Add expense'}

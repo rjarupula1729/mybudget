@@ -25,20 +25,9 @@ export default function SettingsPage() {
     importData,
     resetAll,
   } = useBudget();
-  const [income, setIncome] = useState(String(settings.monthlyIncome || ''));
-  const [target, setTarget] = useState(String(settings.savingsTargetPct));
   const [msg, setMsg] = useState('');
+  const [curOpen, setCurOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
-
-  const saveCore = () => {
-    setSettings({
-      ...settings,
-      monthlyIncome: parseFloat(income) || 0,
-      savingsTargetPct: parseFloat(target) || 0,
-    });
-    setMsg('Saved.');
-    setTimeout(() => setMsg(''), 2000);
-  };
 
   const [bCat, setBCat] = useState(CATEGORIES[0]);
   const [bAmt, setBAmt] = useState('');
@@ -96,8 +85,56 @@ export default function SettingsPage() {
   };
 
   return (
-    <>
-      <h2 className="page-title">User Profile</h2>
+    <div className="settings">
+      <div className="prof-head">
+        <h2 className="page-title">User Profile</h2>
+        <div className="cur-anchor">
+          <button
+            className="pill cur-btn"
+            onClick={() => setCurOpen((o) => !o)}
+          >
+            {settings.currency} ▾
+          </button>
+          {curOpen && (
+            <>
+              <div
+                className="picker-overlay"
+                onClick={() => setCurOpen(false)}
+              />
+              <div className="cur-pop">
+                <input
+                  className="cur-input"
+                  value={settings.currency}
+                  maxLength={4}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      currency: e.target.value || '₹',
+                    })
+                  }
+                />
+                <div className="cur-presets">
+                  {PRESET_CURRENCIES.map((p) => (
+                    <button
+                      key={p}
+                      className={
+                        settings.currency === p ? 'pill active' : 'pill'
+                      }
+                      onClick={() => {
+                        setSettings({ ...settings, currency: p });
+                        setCurOpen(false);
+                      }}
+                    >
+                      {p}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+      {msg && <p className="muted small">{msg}</p>}
 
       {installEvt && (
         <div className="card">
@@ -119,95 +156,27 @@ export default function SettingsPage() {
 
       <details className="card collapse" open>
         <summary>
-          <h3>Currency</h3>
-        </summary>
-        <div className="cur-row">
-          <input
-            className="cur-input"
-            value={settings.currency}
-            maxLength={4}
-            onChange={(e) =>
-              setSettings({ ...settings, currency: e.target.value || '₹' })
-            }
-          />
-          <div className="cur-presets">
-            {PRESET_CURRENCIES.map((p) => (
-              <button
-                key={p}
-                className={settings.currency === p ? 'pill active' : 'pill'}
-                onClick={() => setSettings({ ...settings, currency: p })}
-              >
-                {p}
-              </button>
-            ))}
-          </div>
-        </div>
-      </details>
-
-      <details className="card collapse">
-        <summary>
-          <h3>Income &amp; savings target</h3>
-        </summary>
-        <div className="form">
-          <div className="form-row">
-            <label className="field">
-              <span className="field-label">
-                Default monthly income (used if none logged)
-              </span>
-              <input
-                type="number"
-                inputMode="decimal"
-                min="0"
-                value={income}
-                onChange={(e) => setIncome(e.target.value)}
-              />
-            </label>
-            <label className="field">
-              <span className="field-label">Savings target (%)</span>
-              <input
-                type="number"
-                min="0"
-                max="100"
-                value={target}
-                onChange={(e) => setTarget(e.target.value)}
-              />
-            </label>
-          </div>
-          <button className="btn" onClick={saveCore}>
-            Save
-          </button>
-          {msg && <p className="muted small">{msg}</p>}
-        </div>
-      </details>
-
-      <details className="card collapse" open>
-        <summary>
           <h3>Category budgets</h3>
         </summary>
-        <p className="muted small">
-          Monthly limits per category — the dashboard and Expenses page warn
-          you as you approach or cross them.
-        </p>
-        <form className="form" onSubmit={addBudget}>
-          <div className="form-row">
-            <select value={bCat} onChange={(e) => setBCat(e.target.value)}>
-              {CATEGORIES.map((cat) => (
-                <option key={cat}>{cat}</option>
-              ))}
-            </select>
-            <input
-              type="number"
-              inputMode="decimal"
-              min="0"
-              step="1"
-              placeholder={`Monthly limit (${settings.currency})`}
-              value={bAmt}
-              onChange={(e) => setBAmt(e.target.value)}
-              required
-            />
-          </div>
-          <button className="btn" type="submit">
-            Set budget
+        <p className="muted small">Monthly limit per category.</p>
+        <form className="budget-form" onSubmit={addBudget}>
+          <select value={bCat} onChange={(e) => setBCat(e.target.value)}>
+            {CATEGORIES.map((cat) => (
+              <option key={cat}>{cat}</option>
+            ))}
+          </select>
+          <input
+            type="number"
+            inputMode="decimal"
+            min="0"
+            step="1"
+            placeholder={`Limit (${settings.currency})`}
+            value={bAmt}
+            onChange={(e) => setBAmt(e.target.value)}
+            required
+          />
+          <button className="btn mini" type="submit">
+            Set
           </button>
         </form>
         {budgetList.length > 0 && (
@@ -323,6 +292,6 @@ export default function SettingsPage() {
       </details>
 
       <Lends />
-    </>
+    </div>
   );
 }

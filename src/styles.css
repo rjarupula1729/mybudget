@@ -246,6 +246,17 @@ select {
   color: var(--ink);
 }
 
+input[type='number']::-webkit-outer-spin-button,
+input[type='number']::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+input[type='number'] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
 input:focus,
 select:focus {
   outline: 2px solid var(--teal);
@@ -496,6 +507,12 @@ select:focus {
 .row-dupe {
   animation: dupe-flash 2.5s;
   border-radius: 8px;
+}
+
+.dupe-msg {
+  margin: 0;
+  color: var(--danger);
+  font-size: 11px;
 }
 
 .amt {
@@ -920,7 +937,139 @@ details.collapse[open] > summary::after {
   transform: rotate(90deg);
 }
 
-/* settings */
+/* settings — compact page scope */
+.settings {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.settings .card {
+  padding: 9px 11px;
+}
+
+.settings .card h3,
+.settings summary h3 {
+  font-size: 12px;
+}
+
+.settings .muted.small {
+  font-size: 10px;
+  margin: 4px 0 8px;
+}
+
+.settings .btn {
+  padding: 7px 10px;
+  font-size: 11px;
+  border-radius: 8px;
+}
+
+.settings .btn-row {
+  gap: 5px;
+}
+
+.settings .btn.icon {
+  font-size: 14px;
+  padding: 1px 6px;
+}
+
+.settings .row {
+  padding: 5px 0;
+  gap: 6px;
+}
+
+.settings details.collapse[open] > summary {
+  margin-bottom: 8px;
+}
+
+.settings .field-label {
+  font-size: 9px;
+}
+
+.settings input,
+.settings select {
+  font-size: 11px;
+  padding: 7px 8px;
+}
+
+.budget-form {
+  display: flex;
+  gap: 6px;
+  align-items: stretch;
+}
+
+.budget-form select,
+.budget-form input {
+  font-size: 11px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  height: 30px;
+}
+
+.budget-form select {
+  flex: 1;
+  min-width: 0;
+}
+
+.budget-form input {
+  width: 9ch;
+  flex-shrink: 0;
+  text-align: right;
+}
+
+.budget-form .btn.mini {
+  padding: 4px 10px;
+  font-size: 11px;
+  align-self: center;
+}
+
+.prof-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.cur-anchor {
+  position: relative;
+}
+
+.cur-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 30;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 10px 30px rgb(15 23 42 / 0.15);
+  padding: 4px;
+  width: fit-content;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.cur-pop .cur-input {
+  width: 40px;
+  padding: 3px 4px;
+  font-size: 11px;
+  text-align: center;
+}
+
+.cur-pop .cur-presets {
+  flex-direction: column;
+  gap: 1px;
+}
+
+.cur-pop .pill {
+  padding: 2px 6px;
+  font-size: 12px;
+  min-width: 34px;
+  text-align: center;
+  border-radius: 8px;
+}
+
 .cur-row {
   display: flex;
   gap: 8px;

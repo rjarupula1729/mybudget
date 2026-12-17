@@ -1,9 +1,11 @@
-import type { Income } from './types';
+import type { Emi, Expense, Income, Lent } from './types';
 
 export const CATEGORIES = [
   'Rent / Housing',
+  'Current / Electricity Bill',
   'Groceries',
   'Dining Out',
+  'Petrol / Fuel',
   'Transport',
   'Utilities',
   'Subscriptions',
@@ -16,6 +18,21 @@ export const CATEGORIES = [
   'Other',
 ];
 
+// categories that can be logged multiple times per month
+// (monthly bills like rent/electricity stay single-entry — dupe check)
+export const MULTI_ENTRY_CATEGORIES = new Set([
+  'Groceries',
+  'Dining Out',
+  'Petrol / Fuel',
+  'Transport',
+  'Shopping',
+  'Health',
+  'Entertainment',
+  'Travel',
+  'Online paid',
+  'Other',
+]);
+
 export const INCOME_SOURCES = [
   'Salary',
   'Freelance',
@@ -25,16 +42,46 @@ export const INCOME_SOURCES = [
   'Other',
 ];
 
-/** Income recorded for a month; falls back to the configured default. */
-export function incomeForMonth(
-  key: string,
-  incomes: Income[],
-  fallback: number
-): number {
-  const total = incomes
+/** Income recorded for a month (Income page entries only). */
+export function incomeForMonth(key: string, incomes: Income[]): number {
+  return incomes
     .filter((i) => monthKey(i.date) === key)
     .reduce((a, i) => a + i.amount, 0);
-  return total > 0 ? total : fallback;
+}
+
+/** Unspent money banked across all months up to `upTo` (compounds leftover). */
+export function bankedSavings(
+  expenses: Expense[],
+  incomes: Income[],
+  emis: Emi[],
+  lents: Lent[],
+  upTo: string
+): number {
+  const firstKey = [expenses, incomes, emis, lents].flat().reduce(
+    (min, x) => (x.date.slice(0, 7) < min ? x.date.slice(0, 7) : min),
+    upTo
+  );
+  let total = 0;
+  for (let k = firstKey; k <= upTo; k = shiftMonth(k, 1)) {
+    const sp = expenses
+      .filter((e) => monthKey(e.date) === k)
+      .reduce((a, e) => a + e.amount, 0);
+    const em = emis
+      .filter(
+        (e) => monthKey(e.date) <= k && (!e.endDate || monthKey(e.endDate) >= k)
+      )
+      .reduce((a, e) => a + e.amount, 0);
+    const lent =
+      lents
+        .filter((l) => monthKey(l.date) === k)
+        .reduce((a, l) => a + l.amount, 0) -
+      lents
+        .flatMap((l) => l.repaid)
+        .filter((r) => monthKey(r.date) === k)
+        .reduce((a, r) => a + r.amount, 0);
+    total += incomeForMonth(k, incomes) - sp - em - lent;
+  }
+  return total;
 }
 
 export const uid = () =>

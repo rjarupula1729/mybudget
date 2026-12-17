@@ -31,7 +31,7 @@ export function buildSuggestions(
   const sum = (xs: Expense[]) => xs.reduce((a, e) => a + e.amount, 0);
   const curTotal = sum(curExp);
   const prevTotal = sum(prevExp);
-  const income = incomeForMonth(cur, incomes, settings.monthlyIncome);
+  const income = incomeForMonth(cur, incomes);
   const c = settings.currency;
   const activeEmis = emis.filter(
     (e) => !e.endDate || monthsUntil(e.endDate) > 0

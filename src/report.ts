@@ -33,6 +33,41 @@ function pdfMoney(n: number, currency: string): string {
   return `${safe}${str}`;
 }
 
+export function goalLedgerPdf(
+  goal: { name: string; savedAmount: number; targetAmount: number; deadline?: string; history?: { date: string; amount: number; note?: string }[] },
+  currency: string
+): void {
+  const doc = new jsPDF();
+  const m = (n: number) => pdfMoney(n, currency);
+  doc.setFontSize(18);
+  doc.setTextColor(...INK);
+  doc.text(`${goal.name} — Contribution Ledger`, 14, 18);
+  doc.setFontSize(10);
+  doc.setTextColor(100);
+  doc.text(
+    `Saved ${m(goal.savedAmount)}` +
+      (goal.targetAmount > 0 ? ` of ${m(goal.targetAmount)}` : '') +
+      (goal.deadline ? `  ·  deadline ${goal.deadline}` : ''),
+    14,
+    26
+  );
+  const hist = [...(goal.history ?? [])].sort((a, b) =>
+    a.date.localeCompare(b.date)
+  );
+  autoTable(doc, {
+    startY: 32,
+    head: [['Date', 'Amount', 'Remarks']],
+    body: hist.map((h) => [h.date, m(h.amount), h.note ?? '—']),
+    foot: [['Total', m(hist.reduce((a, h) => a + h.amount, 0)), '']],
+    styles: { fontSize: 9 },
+    headStyles: { fillColor: TEAL },
+    footStyles: { fillColor: [238, 242, 247], textColor: INK, fontStyle: 'bold' },
+  });
+  doc.save(
+    `${goal.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-ledger.pdf`
+  );
+}
+
 export function downloadLedgerPdf(
   data: BudgetData,
   scope: 'month' | 'year' = 'month'
@@ -57,13 +92,11 @@ export function downloadLedgerPdf(
   let income: number;
   let emiPaid: number;
   if (scope === 'month') {
-    income = incomeForMonth(cur, data.incomes, data.settings.monthlyIncome);
+    income = incomeForMonth(cur, data.incomes);
     emiPaid = emiTotal;
   } else {
     const elapsed = Number(cur.slice(5, 7)); // months elapsed this year
-    const logged = incomes.reduce((a, i) => a + i.amount, 0);
-    income =
-      logged > 0 ? logged : data.settings.monthlyIncome * elapsed;
+    income = incomes.reduce((a, i) => a + i.amount, 0);
     emiPaid = emiTotal * elapsed;
   }
   const est = income - spent - emiPaid;
@@ -128,11 +161,11 @@ export function downloadLedgerPdf(
       const e = data.expenses
         .filter((x) => x.date.startsWith(k))
         .reduce((a, x) => a + x.amount, 0);
-      const inc = incomeForMonth(k, data.incomes, data.settings.monthlyIncome);
+      const inc = incomeForMonth(k, data.incomes);
       const sv = inc - e - emiTotal;
-      rows.push([monthShort(k), m(inc), m(e), m(emiTotal), m(sv), i ? '' : 'est']);
+      rows.push([monthShort(k), m(inc), m(e), m(emiTotal), m(sv)]);
     }
-    table(['Month', 'Income', 'Expenses', 'EMIs', 'Savings', ''], rows);
+    table(['Month', 'Income', 'Expenses', 'EMIs', 'Savings'], rows);
   }
 
   section(scope === 'month' ? 'Income' : 'Income (year)');
