@@ -381,7 +381,7 @@ export default function Dashboard() {
         {statBtn('spent', 'Expenses', fmtMoney(spent, c))}
         {statBtn(
           'emis',
-          'EMIs due',
+          'EMI paid / month',
           <>
             {fmtMoney(emiDue, c)}
             {emiTotal - emiDue > 0 && (
