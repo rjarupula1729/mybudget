@@ -17,7 +17,9 @@ self.addEventListener('install', (e) => {
   e.waitUntil(
     caches
       .open(CACHE)
-      .then((c) => c.addAll(ASSETS))
+      .then((c) =>
+        c.addAll(ASSETS.map((u) => new Request(u, { cache: 'no-cache' })))
+      )
       .then(() => self.skipWaiting())
   );
 });
@@ -35,11 +37,12 @@ self.addEventListener('activate', (e) => {
   );
 });
 
-// network-first: always pick up app updates; fall back to cache when offline
+// network-first + no-cache: revalidate every request so a stale HTTP-cached
+// index.html can't resurrect a previous deploy; fall back to cache offline
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
   e.respondWith(
-    fetch(e.request)
+    fetch(new Request(e.request, { cache: 'no-cache' }))
       .then((res) => {
         const copy = res.clone();
         caches.open(CACHE).then((c) => c.put(e.request, copy));
