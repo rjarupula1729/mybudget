@@ -152,9 +152,7 @@ export default function Expenses({
           dayOfMonth: new Date(date + 'T00:00:00').getDate(),
           lastGenerated: monthKey(date),
         });
-      setAmount('');
-      setNote('');
-      setRepeat(false);
+      resetForm();
     }
     setMonth(monthKey(date));
   };

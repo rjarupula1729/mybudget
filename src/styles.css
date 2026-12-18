@@ -849,6 +849,23 @@ button.card.stat {
   background: #fef3c7;
 }
 
+.bank-tag {
+  font-size: 9px;
+  font-weight: 600;
+  color: var(--teal-dark);
+  background: #e6f4f2;
+  border-radius: 99px;
+  padding: 1px 6px;
+  margin-left: 6px;
+  vertical-align: 1px;
+  white-space: nowrap;
+}
+
+.badge-paid {
+  color: #166534;
+  background: #dcfce7;
+}
+
 /* service-worker update banner */
 .sw-banner {
   position: fixed;
@@ -1031,6 +1048,15 @@ details.collapse[open] > summary::after {
 
 .cur-anchor {
   position: relative;
+}
+
+.paid-pill {
+  white-space: nowrap;
+}
+
+.paid-pill.ok {
+  color: var(--good);
+  border-color: var(--good);
 }
 
 .cur-pop {

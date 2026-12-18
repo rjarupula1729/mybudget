@@ -52,6 +52,7 @@ function SavingCard({
       <div className="emi-head">
         <div>
           <strong>{goal.name}</strong>
+          {goal.account && <span className="bank-tag">{goal.account}</span>}
           <div className="muted">
             {fmtMoney(goal.savedAmount, c)} saved
             {hasTarget && ` of ${fmtMoney(goal.targetAmount, c)}`}
@@ -182,6 +183,7 @@ export default function Goals() {
   const name = preset === 'custom' ? custom : preset;
   const [target, setTarget] = useState('');
   const [deadline, setDeadline] = useState('');
+  const [account, setAccount] = useState('');
 
   const resetForm = () => {
     setEditingId(null);
@@ -189,6 +191,7 @@ export default function Goals() {
     setCustom('');
     setTarget('');
     setDeadline('');
+    setAccount('');
   };
 
   const startEdit = (g: SavingsGoal) => {
@@ -202,6 +205,7 @@ export default function Goals() {
     }
     setTarget(String(g.targetAmount || ''));
     setDeadline(g.deadline ?? '');
+    setAccount(g.account ?? '');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -214,6 +218,7 @@ export default function Goals() {
         name: name.trim(),
         targetAmount: t,
         deadline: deadline || undefined,
+        account: account.trim() || undefined,
       });
       resetForm();
       return;
@@ -226,6 +231,7 @@ export default function Goals() {
       updateGoal(ex.id, {
         targetAmount: t > 0 ? t : ex.targetAmount,
         deadline: deadline || ex.deadline,
+        account: account.trim() || ex.account,
       });
     } else {
       addGoal({
@@ -233,6 +239,7 @@ export default function Goals() {
         targetAmount: t,
         savedAmount: 0,
         deadline: deadline || undefined,
+        account: account.trim() || undefined,
         history: [],
       });
     }
@@ -274,15 +281,23 @@ export default function Goals() {
               required
             />
           )}
-          <input
-            type="number"
-            inputMode="decimal"
-            min="0"
-            step="1"
-            placeholder={`Target amount (${c}) — optional`}
-            value={target}
-            onChange={(e) => setTarget(e.target.value)}
-          />
+          <div className="form-row">
+            <input
+              type="number"
+              inputMode="decimal"
+              min="0"
+              step="1"
+              placeholder={`Target amount (${c}) — optional`}
+              value={target}
+              onChange={(e) => setTarget(e.target.value)}
+            />
+            <input
+              type="text"
+              placeholder="Parked in (e.g. ICICI, SBI) — optional"
+              value={account}
+              onChange={(e) => setAccount(e.target.value)}
+            />
+          </div>
           {parseFloat(target) > 0 && (
             <label className="field">
               <span className="field-label">Deadline (optional)</span>
@@ -325,6 +340,7 @@ export default function Goals() {
             if ((g.targetAmount ?? 0) > (ex.goal.targetAmount ?? 0))
               ex.goal.targetAmount = g.targetAmount;
             if (!ex.goal.deadline && g.deadline) ex.goal.deadline = g.deadline;
+            if (!ex.goal.account && g.account) ex.goal.account = g.account;
             ex.goal.history = [
               ...(ex.goal.history ?? []),
               ...(g.history ?? []),

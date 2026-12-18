@@ -4,6 +4,7 @@ import type { BudgetData } from './types';
 import {
   currentMonthKey,
   dayOrdinal,
+  emiForMonth,
   incomeForMonth,
   monthLabel,
   monthShort,
@@ -34,7 +35,7 @@ function pdfMoney(n: number, currency: string): string {
 }
 
 export function goalLedgerPdf(
-  goal: { name: string; savedAmount: number; targetAmount: number; deadline?: string; history?: { date: string; amount: number; note?: string }[] },
+  goal: { name: string; savedAmount: number; targetAmount: number; deadline?: string; account?: string; history?: { date: string; amount: number; note?: string }[] },
   currency: string
 ): void {
   const doc = new jsPDF();
@@ -47,7 +48,8 @@ export function goalLedgerPdf(
   doc.text(
     `Saved ${m(goal.savedAmount)}` +
       (goal.targetAmount > 0 ? ` of ${m(goal.targetAmount)}` : '') +
-      (goal.deadline ? `  ·  deadline ${goal.deadline}` : ''),
+      (goal.deadline ? `  ·  deadline ${goal.deadline}` : '') +
+      (goal.account ? `  ·  parked in ${goal.account}` : ''),
     14,
     26
   );
@@ -84,20 +86,20 @@ export function downloadLedgerPdf(
   const incomes = data.incomes.filter((i) => inPeriod(i.date));
   const expenses = data.expenses.filter((e) => inPeriod(e.date));
   const spent = expenses.reduce((a, e) => a + e.amount, 0);
-  const activeEmis = data.emis.filter(
-    (e) => !e.endDate || monthsUntil(e.endDate) > 0
-  );
-  const emiTotal = activeEmis.reduce((a, e) => a + e.amount, 0);
-
   let income: number;
   let emiPaid: number;
   if (scope === 'month') {
     income = incomeForMonth(cur, data.incomes);
-    emiPaid = emiTotal;
+    emiPaid = emiForMonth(cur, data.emis);
   } else {
     const elapsed = Number(cur.slice(5, 7)); // months elapsed this year
     income = incomes.reduce((a, i) => a + i.amount, 0);
-    emiPaid = emiTotal * elapsed;
+    emiPaid = 0;
+    for (let mm = 1; mm <= elapsed; mm++)
+      emiPaid += emiForMonth(
+        `${year}-${String(mm).padStart(2, '0')}`,
+        data.emis
+      );
   }
   const est = income - spent - emiPaid;
 
@@ -159,8 +161,9 @@ export function downloadLedgerPdf(
         .filter((x) => x.date.startsWith(k))
         .reduce((a, x) => a + x.amount, 0);
       const inc = incomeForMonth(k, data.incomes);
-      const sv = inc - e - emiTotal;
-      rows.push([monthShort(k), m(inc), m(e), m(emiTotal), m(sv)]);
+      const em = emiForMonth(k, data.emis);
+      const sv = inc - e - em;
+      rows.push([monthShort(k), m(inc), m(e), m(em), m(sv)]);
     }
     table(['Month', 'Income', 'Expenses', 'EMIs', 'Savings'], rows);
   }

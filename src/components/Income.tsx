@@ -28,7 +28,12 @@ export default function Income() {
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState(todayISO());
   const [source, setSource] = useState(INCOME_SOURCES[0]);
+  const [customSrc, setCustomSrc] = useState('');
   const [repeat, setRepeat] = useState(false);
+
+  const extraSrcs = [
+    ...new Set(incomes.map((i) => i.source)),
+  ].filter((s) => !INCOME_SOURCES.includes(s));
 
   const monthInc = incomes
     .filter((i) => monthKey(i.date) === month)
@@ -40,6 +45,7 @@ export default function Income() {
     setAmount('');
     setDate(todayISO());
     setSource(INCOME_SOURCES[0]);
+    setCustomSrc('');
     setRepeat(false);
   };
 
@@ -48,29 +54,31 @@ export default function Income() {
     setAmount(String(i.amount));
     setDate(i.date);
     setSource(i.source);
+    setCustomSrc(INCOME_SOURCES.includes(i.source) ? '' : i.source);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const submit = (ev: FormEvent) => {
     ev.preventDefault();
     const amt = parseFloat(amount);
-    if (!amt || amt <= 0 || !date || !source.trim()) return;
+    const src =
+      source === 'Other' && customSrc.trim() ? customSrc.trim() : source;
+    if (!amt || amt <= 0 || !date || !src) return;
     if (editingId) {
-      updateIncome(editingId, { date, amount: amt, source: source.trim() });
+      updateIncome(editingId, { date, amount: amt, source: src });
       resetForm();
     } else {
-      addIncome({ date, amount: amt, source: source.trim() });
+      addIncome({ date, amount: amt, source: src });
       if (repeat)
         addRecurring({
           kind: 'income',
-          label: source.trim(),
+          label: src,
           amount: amt,
           note: '',
           dayOfMonth: new Date(date + 'T00:00:00').getDate(),
           lastGenerated: monthKey(date),
         });
-      setAmount('');
-      setRepeat(false);
+      resetForm();
     }
     setMonth(monthKey(date));
   };
@@ -108,10 +116,18 @@ export default function Income() {
             />
           </div>
           <select value={source} onChange={(e) => setSource(e.target.value)}>
-            {INCOME_SOURCES.map((s) => (
+            {[...INCOME_SOURCES, ...extraSrcs].map((s) => (
               <option key={s}>{s}</option>
             ))}
           </select>
+          {source === 'Other' && (
+            <input
+              type="text"
+              placeholder="Name it (e.g. Rental) — saved to your list"
+              value={customSrc}
+              onChange={(e) => setCustomSrc(e.target.value)}
+            />
+          )}
           {!editingId && (
             <label className="check">
               <input

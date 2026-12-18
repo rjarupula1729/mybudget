@@ -2,6 +2,7 @@ import type { Emi, Expense, Income, SavingsGoal, Settings } from './types';
 import {
   currentMonthKey,
   daysUntil,
+  emiForMonth,
   fmtMoney,
   incomeForMonth,
   monthKey,
@@ -37,6 +38,7 @@ export function buildSuggestions(
     (e) => !e.endDate || monthsUntil(e.endDate) > 0
   );
   const emiTotal = activeEmis.reduce((a, e) => a + e.amount, 0);
+  const emiDue = emiForMonth(cur, emis);
 
   if (!income)
     s.push({
@@ -107,7 +109,7 @@ export function buildSuggestions(
     });
 
   if (income > 0) {
-    const outflow = curTotal + emiTotal;
+    const outflow = curTotal + emiDue;
     const saved = income - outflow;
     const rate = (saved / income) * 100;
     if (saved < 0)

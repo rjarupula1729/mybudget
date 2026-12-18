@@ -19,6 +19,7 @@ export interface Emi {
   amount: number; // monthly installment
   date: string; // ISO yyyy-mm-dd — EMI debit date / first EMI
   endDate?: string; // ISO yyyy-mm-dd — last payment, if known
+  paidMonths?: string[]; // 'yyyy-mm' keys the user marked as paid
 }
 
 export interface RecurringItem {
@@ -37,6 +38,7 @@ export interface SavingsGoal {
   targetAmount: number;
   savedAmount: number;
   deadline?: string; // ISO yyyy-mm-dd
+  account?: string; // where it's parked, e.g. ICICI, SBI
   history?: { date: string; amount: number; note?: string }[]; // contribution ledger
 }
 

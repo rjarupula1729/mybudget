@@ -6,6 +6,7 @@ import {
   bankedSavings,
   currentMonthKey,
   daysInMonth,
+  emiForMonth,
   fmtCompact,
   fmtMoney,
   incomeForMonth,
@@ -60,6 +61,8 @@ export default function Dashboard() {
     (e) => !e.endDate || monthsUntil(e.endDate) > 0
   );
   const emiTotal = activeEmis.reduce((a, e) => a + e.amount, 0);
+  // only EMIs already debited (or marked paid) count against this month
+  const emiDue = emiForMonth(month, emis);
   const netLent =
     lents
       .filter((l) => monthKey(l.date) === month)
@@ -68,7 +71,7 @@ export default function Dashboard() {
       .flatMap((l) => l.repaid)
       .filter((r) => monthKey(r.date) === month)
       .reduce((a, r) => a + r.amount, 0);
-  const estMonth = income - spent - emiTotal - netLent;
+  const estMonth = income - spent - emiDue - netLent;
   // banked savings: this month's leftover compounds with all prior months
   const firstKey = [...expenses, ...incomes, ...emis, ...lents].reduce(
     (min, x) => {
@@ -95,11 +98,21 @@ export default function Dashboard() {
     byCat.set(e.category, (byCat.get(e.category) ?? 0) + e.amount);
   const spentSlices = slice([...byCat.entries()]);
 
-  const emiSlices = activeEmis.map((e, i) => ({
-    label: e.name,
-    value: e.amount,
-    color: PALETTE[i % PALETTE.length],
-  }));
+  const emiSlices = activeEmis
+    .filter((e) => {
+      const due = Math.min(
+        new Date(e.date + 'T00:00:00').getDate(),
+        daysInMonth(month)
+      );
+      return (
+        e.paidMonths?.includes(month) || Number(todayISO().slice(8, 10)) >= due
+      );
+    })
+    .map((e, i) => ({
+      label: e.name,
+      value: e.amount,
+      color: PALETTE[i % PALETTE.length],
+    }));
 
   const bySource = new Map<string, number>();
   for (const i of monthInc)
@@ -128,8 +141,8 @@ export default function Dashboard() {
 
   const allSlices: Slice[] = [];
   if (spent > 0) allSlices.push({ label: 'Expenses', value: spent, color: '#0d9488' });
-  if (emiTotal > 0)
-    allSlices.push({ label: 'EMIs', value: emiTotal, color: '#475569' });
+  if (emiDue > 0)
+    allSlices.push({ label: 'EMIs', value: emiDue, color: '#475569' });
   if (netLent > 0)
     allSlices.push({ label: 'Lent', value: netLent, color: '#d97706' });
   if (income > 0 && estMonth > 0)
@@ -141,7 +154,7 @@ export default function Dashboard() {
       center: rate !== null ? `${rate.toFixed(0)}% saved` : 'This month',
     },
     spent: { slices: spentSlices, center: fmtCompact(spent, c) },
-    emis: { slices: emiSlices, center: `${fmtCompact(emiTotal, c)}/mo` },
+    emis: { slices: emiSlices, center: `${fmtCompact(emiDue, c)} due` },
     income: { slices: incomeSlices, center: fmtCompact(income, c) },
     savings: {
       slices: savingsSlices,
@@ -366,7 +379,19 @@ export default function Dashboard() {
           </>
         )}
         {statBtn('spent', 'Expenses', fmtMoney(spent, c))}
-        {statBtn('emis', 'EMIs / month', fmtMoney(emiTotal, c))}
+        {statBtn(
+          'emis',
+          'EMIs due',
+          <>
+            {fmtMoney(emiDue, c)}
+            {emiTotal - emiDue > 0 && (
+              <small className="stat-sub">
+                +{fmtCompact(emiTotal - emiDue, c)} pending ·{' '}
+                {fmtCompact(emiTotal, c)}/mo
+              </small>
+            )}
+          </>
+        )}
         {statBtn(
           'savings',
           'Est. savings',
@@ -427,7 +452,11 @@ export default function Dashboard() {
           )}
         </div>
         {current.slices.length === 0 ? (
-          <p className="muted">{VIEW_META[view].empty}</p>
+          <p className="muted">
+            {view === 'emis' && activeEmis.length > 0
+              ? 'No EMI debited yet this month.'
+              : VIEW_META[view].empty}
+          </p>
         ) : (
           <div className="donut-wrap">
             <Donut

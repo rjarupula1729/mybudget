@@ -2,12 +2,15 @@ import { useState, type FormEvent } from 'react';
 import { useBudget } from '../store';
 import type { Emi } from '../types';
 import {
+  currentMonthKey,
   dayOrdinal,
+  daysInMonth,
   fmtMoney,
   monthKey,
   monthLabel,
   monthsBetween,
   monthsUntil,
+  ordinalNum,
   todayISO,
 } from '../utils';
 
@@ -29,6 +32,9 @@ export default function Emis() {
   const [date, setDate] = useState(todayISO());
   const [endDate, setEndDate] = useState('');
   const [logExpense, setLogExpense] = useState(false);
+
+  const curM = currentMonthKey();
+  const todayDay = Number(todayISO().slice(8, 10));
 
   const active = emis.filter(isActive);
   const finished = emis.filter((e) => !isActive(e));
@@ -179,6 +185,18 @@ export default function Emis() {
 
       {active.map((e) => {
         const left = e.endDate ? monthsUntil(e.endDate) : 0;
+        const dueDay = Math.min(
+          new Date(e.date + 'T00:00:00').getDate(),
+          daysInMonth(curM)
+        );
+        const isPaid = !!e.paidMonths?.includes(curM);
+        const isDue = todayDay >= dueDay;
+        const togglePaid = () =>
+          updateEmi(e.id, {
+            paidMonths: isPaid
+              ? (e.paidMonths ?? []).filter((m) => m !== curM)
+              : [...(e.paidMonths ?? []), curM],
+          });
         const paidPct = e.endDate
           ? Math.min(
               100,
@@ -205,8 +223,26 @@ export default function Emis() {
                 </div>
               </div>
               <div className="emi-right">
-                <span className="badge">
-                  {e.endDate ? `${left} left` : 'Ongoing'}
+                <button
+                  className={`btn mini paid-pill${isPaid ? ' ok' : ''}`}
+                  title={`Tap to ${isPaid ? 'unmark' : 'mark'} paid for ${monthLabel(curM)}`}
+                  onClick={togglePaid}
+                >
+                  {isPaid
+                    ? 'Paid ✓'
+                    : isDue
+                      ? 'Mark paid'
+                      : `Due ${ordinalNum(dueDay)}`}
+                </button>
+                <span className={`badge${isPaid ? ' badge-paid' : ''}`}>
+                  {e.endDate
+                    ? `${
+                        monthsBetween(e.date, e.endDate) -
+                        Math.max(left - (isPaid ? 1 : 0), 0)
+                      } paid · ${Math.max(left - (isPaid ? 1 : 0), 0)} left`
+                    : isPaid
+                      ? 'Paid'
+                      : 'Ongoing'}
                 </span>
                 <button
                   className="btn icon"
