@@ -252,7 +252,7 @@ export default function Yearly() {
                       d === null || d === 0
                         ? 'var(--muted)'
                         : d > 30
-                          ? 'var(--accent)'
+                          ? 'var(--info)'
                           : d > 0
                             ? 'var(--warn)'
                             : 'var(--danger)',
