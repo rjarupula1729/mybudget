@@ -63,7 +63,7 @@ export default function Lends() {
           <span className="stat-value">
             {fmtMoney(totalOut, c)}
             <small className="stat-sub">
-              {active.length} loan{active.length === 1 ? '' : 's'}
+              {active.length} {active.length === 1 ? 'entry' : 'entries'}
             </small>
           </span>
         </div>
@@ -112,7 +112,7 @@ export default function Lends() {
           />
           <div className="btn-row">
             <button className="btn" type="submit">
-              Add loan
+              Add lent
             </button>
           </div>
         </form>
@@ -146,7 +146,7 @@ export default function Lends() {
                 <button
                   className="btn icon"
                   onClick={() => deleteLent(l.id)}
-                  aria-label="Delete loan"
+                  aria-label="Delete lent entry"
                 >
                   ×
                 </button>
@@ -231,7 +231,7 @@ export default function Lends() {
               <button
                 className="btn icon"
                 onClick={() => deleteLent(l.id)}
-                aria-label="Delete loan"
+                aria-label="Delete lent entry"
               >
                 ×
               </button>
