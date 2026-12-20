@@ -578,6 +578,7 @@ select:focus {
 }
 
 .progress {
+  position: relative;
   height: 6px;
   background: var(--track);
   border-radius: 99px;
@@ -589,6 +590,27 @@ select:focus {
   background: var(--teal);
   border-radius: 99px;
   transition: width 0.3s;
+}
+
+/* thin marker showing how far into the month we are — budget pacing */
+.pace-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--ink);
+  opacity: 0.55;
+}
+
+.badge-warm {
+  background: var(--soft-warn-2);
+  color: var(--warn);
+}
+
+/* undo bar sits just above the tab bar */
+.undo-bar {
+  z-index: 30;
 }
 
 /* clickable stat cards + chart head */

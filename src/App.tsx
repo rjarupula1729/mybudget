@@ -15,7 +15,7 @@ const TABS = [
   { id: 'dashboard', label: 'Home' },
   { id: 'income', label: 'Income' },
   { id: 'expenses', label: 'Expenses' },
-  { id: 'emis', label: 'EMIs' },
+  { id: 'emis', label: 'Ledger' },
   { id: 'goals', label: 'Saving' },
   { id: 'settings', label: 'Profile' },
 ] as const;
@@ -57,7 +57,16 @@ export default function App() {
   const [yearOpen, setYearOpen] = useState(false);
   const [emiSect, setEmiSect] = useState<EmiSect>('emi');
   const [locked, setLocked] = useState(pinIsSet);
-  const { expenses, incomes, emis, goals, lents, settings } = useBudget();
+  const {
+    expenses,
+    incomes,
+    emis,
+    goals,
+    lents,
+    settings,
+    trash,
+    undoDelete,
+  } = useBudget();
 
   // theme: system | light | dark — applied to <html>, follows OS in system mode
   useEffect(() => {
@@ -272,6 +281,14 @@ export default function App() {
           </button>
         ))}
       </nav>
+      {trash && (
+        <div className="sw-banner undo-bar">
+          <span>{trash.label} deleted</span>
+          <button className="sw-banner-btn" onClick={undoDelete}>
+            Undo
+          </button>
+        </div>
+      )}
     </div>
   );
 }

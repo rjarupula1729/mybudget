@@ -1,6 +1,7 @@
 import type { Emi, Expense, Income, Lent, SavingsGoal, Settings } from './types';
 import {
   currentMonthKey,
+  daysInMonth,
   daysUntil,
   emiForMonth,
   fmtMoney,
@@ -27,7 +28,7 @@ export interface Suggestion {
   text: string;
   tab?: SuggestionTab; // where to navigate when tapped
   targetId?: string; // DOM id to scroll to on that page
-  sect?: 'emi' | 'borrow' | 'lent'; // sub-screen on the EMIs page
+  sect?: 'emi' | 'borrow' | 'lent'; // sub-screen on the Ledger page
 }
 
 export function buildSuggestions(
@@ -41,6 +42,9 @@ export function buildSuggestions(
   const s: Suggestion[] = [];
   const cur = currentMonthKey();
   const prev = shiftMonth(cur, -1);
+  const dayOfMonth = new Date().getDate();
+  const dim = daysInMonth(cur);
+  const elapsed = dayOfMonth / dim; // fraction of the month gone
   const curExp = expenses.filter((e) => monthKey(e.date) === cur);
   const prevExp = expenses.filter((e) => monthKey(e.date) === prev);
   const sum = (xs: Expense[]) => xs.reduce((a, e) => a + e.amount, 0);
@@ -90,12 +94,19 @@ export function buildSuggestions(
           tab: 'expenses',
           text: `${cat}: ${fmtMoney(amt, c)} spent — over your ${fmtMoney(budget, c)} budget by ${fmtMoney(amt - budget, c)}.`,
         });
-      else if (amt >= budget * 0.8 && amt < budget)
-        s.push({
-          level: 'warn',
-          tab: 'expenses',
-          text: `${cat}: ${fmtMoney(amt, c)} of ${fmtMoney(budget, c)} budget used (${Math.round((amt / budget) * 100)}%).`,
-        });
+      else {
+        const used = amt / budget;
+        const ahead = used - elapsed > 0.25;
+        if (used >= 0.8 || ahead)
+          s.push({
+            level: 'warn',
+            tab: 'expenses',
+            text: `${cat}: ${fmtMoney(amt, c)} of ${fmtMoney(budget, c)} budget used (${Math.round(used * 100)}%)` +
+              (ahead && used < 0.8
+                ? ` by day ${dayOfMonth} — on pace to exceed it.`
+                : '.'),
+          });
+      }
     }
     const p = prevCats.get(cat) ?? 0;
     const floor = income ? income * 0.03 : 1000;
@@ -239,9 +250,6 @@ export function buildSuggestions(
   }
 
   // spending pace projection
-  const dayOfMonth = new Date().getDate();
-  const [cy, cm] = cur.split('-').map(Number);
-  const dim = new Date(cy, cm, 0).getDate();
   const projected = Math.round(
     (curTotal / Math.max(dayOfMonth, 1)) * dim
   );

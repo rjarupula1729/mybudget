@@ -1,12 +1,19 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { useBudget } from '../store';
 import type { Lent } from '../types';
-import { fmtMoney, readImageFile, todayISO, waCard } from '../utils';
+import {
+  daysSinceISO,
+  fmtMoney,
+  lentAccrued,
+  lentOutstanding,
+  readImageFile,
+  todayISO,
+  waCard,
+} from '../utils';
 import { shareDueImage } from '../shareCard';
 import InterestCalc from './Interest';
 import ProofView from './ProofView';
 
-const DAY = 86_400_000;
 const REMIND_FRIENDLY = 15; // no interest — short-term hand loan
 const REMIND_INTEREST = 180; // interest borrow — half-yearly
 
@@ -14,15 +21,8 @@ function remindEvery(l: Lent): number {
   return (l.rate ?? 0) > 0 ? REMIND_INTEREST : REMIND_FRIENDLY;
 }
 
-const outstanding = (l: Lent) =>
-  l.amount - l.repaid.reduce((a, r) => a + r.amount, 0);
-
-function daysSince(iso: string): number {
-  return Math.max(
-    0,
-    Math.floor((Date.now() - new Date(iso + 'T00:00:00').getTime()) / DAY)
-  );
-}
+const outstanding = lentOutstanding;
+const daysSince = daysSinceISO;
 
 export default function Borrowed() {
   const {
@@ -96,6 +96,7 @@ export default function Borrowed() {
   const active = owed.filter((l) => outstanding(l) > 0);
   const settled = owed.filter((l) => outstanding(l) <= 0);
   const totalOwed = active.reduce((a, l) => a + outstanding(l), 0);
+  const totalInt = active.reduce((a, l) => a + lentAccrued(l), 0);
 
   const submit = (ev: FormEvent) => {
     ev.preventDefault();
@@ -300,6 +301,8 @@ export default function Borrowed() {
                 {fmtMoney(totalOwed, c)}
                 <small className="stat-sub">
                   {active.length} open · repaid {settled.length}
+                  {totalInt > 0 &&
+                    ` · +${fmtMoney(totalInt, c)} interest`}
                 </small>
               </span>
             </div>
@@ -539,12 +542,27 @@ export default function Borrowed() {
             <div className="emi-head">
               <div>
                 <strong>{l.person}</strong>
-                <div className="muted">
-                  {fmtMoney(outstanding(l), c)} owed · taken {l.date}
-                  {(l.rate ?? 0) > 0
-                    ? ` · @${l.rate}%/yr`
-                    : ' · friendly'}
-                  {l.mode ? ` · ${l.mode}` : ''}
+                <div className="muted small">
+                  <div>
+                    {fmtMoney(outstanding(l), c)} owed
+                    {l.mode ? ` · ${l.mode}` : ''}
+                  </div>
+                  <div>· taken {l.date}</div>
+                  <div>
+                    ·{' '}
+                    {(l.rate ?? 0) > 0
+                      ? `rate @${l.rate}%/yr`
+                      : 'friendly'}
+                  </div>
+                  {lentAccrued(l) > 0 && (
+                    <>
+                      <div>· int → +{fmtMoney(lentAccrued(l), c)}</div>
+                      <div>
+                        · pay →{' '}
+                        {fmtMoney(outstanding(l) + lentAccrued(l), c)}
+                      </div>
+                    </>
+                  )}
                 </div>
               </div>
               <div className="emi-right">

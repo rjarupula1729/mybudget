@@ -219,7 +219,7 @@ export default function Emis({
 
   return (
     <>
-      <h2 className="page-title">Loans & dues</h2>
+      <h2 className="page-title">Ledger</h2>
 
       <div className="emi-tabs">
         {(

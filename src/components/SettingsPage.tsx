@@ -466,6 +466,24 @@ export default function SettingsPage() {
           >
             Yearly ledger
           </button>
+          <button
+            className="btn secondary"
+            onClick={() =>
+              import('../report').then((r) =>
+                r.downloadCsv({
+                  expenses,
+                  incomes,
+                  emis,
+                  goals,
+                  recurring,
+                  lents,
+                  settings,
+                })
+              )
+            }
+          >
+            Export CSV
+          </button>
           <button className="btn secondary" onClick={() => download()}>
             Export backup
           </button>

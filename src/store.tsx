@@ -125,6 +125,8 @@ interface BudgetState {
     note?: string
   ) => void;
   deleteLent: (id: string) => void;
+  trash: { label: string; restore: () => void } | null;
+  undoDelete: () => void;
   setSettings: (s: Settings) => void;
   exportData: () => string;
   importData: (json: string) => boolean;
@@ -214,6 +216,26 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
   const ready =
     exReady && inReady && emReady && gReady && rReady && lReady && sReady;
 
+  // undo-on-delete: the last deleted record sits here ~6s; restoring
+  // re-inserts it at its original index
+  const [trash, setTrash] = useState<BudgetState['trash']>(null);
+  const trashTimer = useRef<number | undefined>(undefined);
+  const stageTrash = (label: string, restore: () => void) => {
+    window.clearTimeout(trashTimer.current);
+    setTrash({ label, restore });
+    trashTimer.current = window.setTimeout(() => setTrash(null), 6000);
+  };
+  const undoDelete = () => {
+    window.clearTimeout(trashTimer.current);
+    trash?.restore();
+    setTrash(null);
+  };
+  const reinsert = <T,>(xs: T[], item: T, index: number): T[] => {
+    const copy = [...xs];
+    copy.splice(Math.min(index, copy.length), 0, item);
+    return copy;
+  };
+
   // migrate legacy records: old EMIs used startDate/endDate, no `date`
   useEffect(() => {
     if (!ready) return;
@@ -276,23 +298,55 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
       setExpenses((xs) => [...xs, { ...e, id: uid() }]),
     updateExpense: (id, patch) =>
       setExpenses((xs) => xs.map((e) => (e.id === id ? { ...e, ...patch } : e))),
-    deleteExpense: (id) => setExpenses((xs) => xs.filter((e) => e.id !== id)),
+    deleteExpense: (id) => {
+      const i = expenses.findIndex((e) => e.id === id);
+      setExpenses((xs) => xs.filter((e) => e.id !== id));
+      if (i >= 0)
+        stageTrash('Expense', () =>
+          setExpenses((xs) => reinsert(xs, expenses[i], i))
+        );
+    },
     addIncome: (i) => setIncomes((xs) => [...xs, { ...i, id: uid() }]),
     updateIncome: (id, patch) =>
       setIncomes((xs) => xs.map((i) => (i.id === id ? { ...i, ...patch } : i))),
-    deleteIncome: (id) => setIncomes((xs) => xs.filter((i) => i.id !== id)),
+    deleteIncome: (id) => {
+      const i = incomes.findIndex((x) => x.id === id);
+      setIncomes((xs) => xs.filter((x) => x.id !== id));
+      if (i >= 0)
+        stageTrash('Income', () =>
+          setIncomes((xs) => reinsert(xs, incomes[i], i))
+        );
+    },
     addEmi: (e) => setEmis((xs) => [...xs, { ...e, id: uid() }]),
     updateEmi: (id, patch) =>
       setEmis((xs) => xs.map((e) => (e.id === id ? { ...e, ...patch } : e))),
-    deleteEmi: (id) => setEmis((xs) => xs.filter((e) => e.id !== id)),
+    deleteEmi: (id) => {
+      const i = emis.findIndex((e) => e.id === id);
+      setEmis((xs) => xs.filter((e) => e.id !== id));
+      if (i >= 0)
+        stageTrash('EMI', () => setEmis((xs) => reinsert(xs, emis[i], i)));
+    },
     addGoal: (g) => setGoals((xs) => [...xs, { ...g, id: uid() }]),
     updateGoal: (id, patch) =>
       setGoals((xs) => xs.map((g) => (g.id === id ? { ...g, ...patch } : g))),
-    deleteGoal: (id) => setGoals((xs) => xs.filter((g) => g.id !== id)),
+    deleteGoal: (id) => {
+      const i = goals.findIndex((g) => g.id === id);
+      setGoals((xs) => xs.filter((g) => g.id !== id));
+      if (i >= 0)
+        stageTrash('Goal', () =>
+          setGoals((xs) => reinsert(xs, goals[i], i))
+        );
+    },
     recurring,
     addRecurring: (r) => setRecurring((xs) => [...xs, { ...r, id: uid() }]),
-    deleteRecurring: (id) =>
-      setRecurring((xs) => xs.filter((r) => r.id !== id)),
+    deleteRecurring: (id) => {
+      const i = recurring.findIndex((r) => r.id === id);
+      setRecurring((xs) => xs.filter((r) => r.id !== id));
+      if (i >= 0)
+        stageTrash('Repeating entry', () =>
+          setRecurring((xs) => reinsert(xs, recurring[i], i))
+        );
+    },
     lents,
     addLent: (l) =>
       setLents((xs) => [...xs, { ...l, repaid: [], id: uid() }]),
@@ -309,7 +363,16 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
             : l
         )
       ),
-    deleteLent: (id) => setLents((xs) => xs.filter((l) => l.id !== id)),
+    deleteLent: (id) => {
+      const i = lents.findIndex((l) => l.id === id);
+      setLents((xs) => xs.filter((l) => l.id !== id));
+      if (i >= 0)
+        stageTrash('Ledger record', () =>
+          setLents((xs) => reinsert(xs, lents[i], i))
+        );
+    },
+    trash,
+    undoDelete,
     setSettings: setSettingsState,
     exportData: () =>
       JSON.stringify(

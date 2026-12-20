@@ -17,6 +17,73 @@ import {
 const TEAL: [number, number, number] = [13, 148, 136];
 const INK: [number, number, number] = [15, 23, 42];
 
+/** All records as one flat CSV — spreadsheet-friendly. Columns:
+    type,date,name,note,mode,amount */
+export function downloadCsv(data: BudgetData): void {
+  const esc = (v: string | number) => {
+    const s = String(v);
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const rows: (string | number)[][] = [
+    ['type', 'date', 'name', 'note', 'mode', 'amount'],
+  ];
+  for (const i of data.incomes)
+    rows.push(['income', i.date, i.source, '', '', i.amount]);
+  for (const e of data.expenses)
+    rows.push(['expense', e.date, e.category, e.note, '', e.amount]);
+  for (const e of data.emis)
+    rows.push([
+      'emi',
+      e.date,
+      e.name,
+      `monthly${e.endDate ? ` · ends ${e.endDate}` : ''}`,
+      '',
+      e.amount,
+    ]);
+  for (const l of data.lents ?? []) {
+    rows.push([
+      l.borrowed ? 'borrow' : 'lent',
+      l.date,
+      l.person,
+      l.note + (l.rate ? ` @${l.rate}%/yr` : ''),
+      l.mode ?? '',
+      l.amount,
+    ]);
+    for (const r of l.repaid)
+      rows.push([
+        l.borrowed ? 'borrow-repayment' : 'lent-repayment',
+        r.date,
+        l.person,
+        r.note ?? '',
+        r.mode ?? '',
+        r.amount,
+      ]);
+  }
+  for (const g of data.goals) {
+    const hist = g.history ?? [];
+    if (!hist.length && g.savedAmount > 0)
+      rows.push(['saving', '', g.name, 'balance', '', g.savedAmount]);
+    for (const h of hist)
+      rows.push(['saving', h.date, g.name, h.note ?? '', '', h.amount]);
+  }
+  for (const r of data.recurring)
+    rows.push([
+      'recurring',
+      '',
+      r.label,
+      `${r.kind} · every ${ordinalNum(r.dayOfMonth)}${r.note ? ` · ${r.note}` : ''}`,
+      '',
+      r.amount,
+    ]);
+  const csv = rows.map((r) => r.map(esc).join(',')).join('\r\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `mybudget-export-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
 // jsPDF's built-in fonts can't render some currency glyphs (₹, €…)
 const CURRENCY_CODE: Record<string, string> = {
   '₹': 'Rs ',

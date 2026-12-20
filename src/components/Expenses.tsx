@@ -7,6 +7,7 @@ import {
   CATEGORIES,
   PALETTE,
   currentMonthKey,
+  daysInMonth,
   fmtMoney,
   monthKey,
   ordinalNum,
@@ -81,6 +82,11 @@ export default function Expenses({
     catTotals.set(e.category, (catTotals.get(e.category) ?? 0) + e.amount);
   const catRows = [...catTotals.entries()].sort((a, b) => b[1] - a[1]);
   const maxCat = catRows.length ? catRows[0][1] : 0;
+  // budget pacing: how far into the shown month we are (past months = done)
+  const isCurMonth = month === currentMonthKey();
+  const elapsedPct = isCurMonth
+    ? (new Date().getDate() / daysInMonth(month)) * 100
+    : 100;
 
   const resetForm = () => {
     setEditingId(null);
@@ -369,6 +375,9 @@ export default function Expenses({
         {catRows.map(([cat, amt], i) => {
           const budget = settings.budgets[cat];
           const over = !!budget && amt > budget;
+          const usedPct = budget ? (amt / budget) * 100 : 0;
+          const ahead =
+            !!budget && !over && usedPct > elapsedPct + 15;
           return (
             <div className="catbar" key={cat}>
               <div className="catbar-head">
@@ -376,6 +385,11 @@ export default function Expenses({
                   {cat}
                   {over && (
                     <span className="over-badge">over budget</span>
+                  )}
+                  {ahead && (
+                    <span className="over-badge badge-warm">
+                      ahead of pace
+                    </span>
                   )}
                 </span>
                 <span>
@@ -390,14 +404,23 @@ export default function Expenses({
                   style={{
                     width: `${
                       budget
-                        ? Math.min(100, (amt / budget) * 100)
+                        ? Math.min(100, usedPct)
                         : (amt / maxCat) * 100
                     }%`,
                     background: over
                       ? 'var(--danger)'
-                      : PALETTE[i % PALETTE.length],
+                      : ahead
+                        ? 'var(--warn)'
+                        : PALETTE[i % PALETTE.length],
                   }}
                 />
+                {budget && (
+                  <span
+                    className="pace-tick"
+                    style={{ left: `${Math.min(100, elapsedPct)}%` }}
+                    title={`Month ${Math.round(elapsedPct)}% elapsed`}
+                  />
+                )}
               </div>
             </div>
           );

@@ -110,6 +110,30 @@ export function netBorrMonth(k: string, lents: Lent[]): number {
   );
 }
 
+const DAY_MS = 86_400_000;
+
+/** Whole days elapsed since an ISO date (never negative). */
+export function daysSinceISO(iso: string): number {
+  return Math.max(
+    0,
+    Math.floor((Date.now() - new Date(iso + 'T00:00:00').getTime()) / DAY_MS)
+  );
+}
+
+/** Principal still outstanding on a lend/borrow record. */
+export function lentOutstanding(l: Lent): number {
+  return l.amount - l.repaid.reduce((a, r) => a + r.amount, 0);
+}
+
+/** Simple interest accrued on the outstanding principal to today —
+    30-day months, same convention as the Interest calculator. */
+export function lentAccrued(l: Lent): number {
+  const rate = l.rate ?? 0;
+  const out = lentOutstanding(l);
+  if (rate <= 0 || out <= 0) return 0;
+  return (out * rate * (daysSinceISO(l.date) / 30)) / 1200;
+}
+
 export function bankedSavings(
   expenses: Expense[],
   incomes: Income[],
