@@ -1,8 +1,9 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { useBudget } from '../store';
 import type { Emi } from '../types';
 import Borrowed from './Borrowed';
 import Lends from './Lends';
+import ProofView from './ProofView';
 
 export type EmiSect = 'emi' | 'borrow' | 'lent';
 import {
@@ -10,6 +11,7 @@ import {
   dayOrdinal,
   daysInMonth,
   fmtMoney,
+  readImageFile,
   monthKey,
   monthLabel,
   monthsBetween,
@@ -43,6 +45,23 @@ export default function Emis({
   const [endDate, setEndDate] = useState('');
   const [logExpense, setLogExpense] = useState(false);
   const [addOpen, setAddOpen] = useState(true);
+  const [proofFor, setProofFor] = useState<string | null>(null);
+  const [preview, setPreview] = useState<{ id: string; src: string } | null>(
+    null
+  );
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const onProofFile = async (f: File | undefined) => {
+    if (!f || !proofFor) return;
+    try {
+      const url = await readImageFile(f);
+      updateEmi(proofFor, { proof: url });
+    } catch {
+      alert('Could not read that image.');
+    }
+    setProofFor(null);
+    if (fileRef.current) fileRef.current.value = '';
+  };
 
   const curM = currentMonthKey();
   const todayDay = Number(todayISO().slice(8, 10));
@@ -285,6 +304,17 @@ export default function Emis({
                 </span>
                 <button
                   className="btn icon"
+                  onClick={() => {
+                    setProofFor(e.id);
+                    fileRef.current?.click();
+                  }}
+                  aria-label="Upload proof image"
+                  title="Upload proof"
+                >
+                  📎
+                </button>
+                <button
+                  className="btn icon"
                   onClick={() => startEdit(e)}
                   aria-label="Edit EMI"
                 >
@@ -299,6 +329,14 @@ export default function Emis({
                 </button>
               </div>
             </div>
+            {e.proof && (
+              <img
+                className="proof-thumb"
+                src={e.proof}
+                alt="Proof"
+                onClick={() => setPreview({ id: e.id, src: e.proof! })}
+              />
+            )}
             {paidPct !== null && (
               <>
                 <div className="progress">
@@ -351,6 +389,24 @@ export default function Emis({
 
       {sect === 'borrow' && <Borrowed />}
       {sect === 'lent' && <Lends />}
+
+      <input
+        type="file"
+        accept="image/*"
+        ref={fileRef}
+        style={{ display: 'none' }}
+        onChange={(ev) => onProofFile(ev.target.files?.[0])}
+      />
+      {preview && (
+        <ProofView
+          src={preview.src}
+          onClose={() => setPreview(null)}
+          onRemove={() => {
+            updateEmi(preview.id, { proof: undefined });
+            setPreview(null);
+          }}
+        />
+      )}
     </>
   );
 }

@@ -75,7 +75,15 @@ interface BudgetState {
   deleteRecurring: (id: string) => void;
   lents: Lent[];
   addLent: (l: Omit<Lent, 'id' | 'repaid'>) => void;
-  addRepayment: (id: string, date: string, amount: number) => void;
+  updateLent: (id: string, patch: Partial<Lent>) => void;
+  addRepayment: (
+    id: string,
+    date: string,
+    amount: number,
+    mode?: 'cash' | 'online',
+    proof?: string,
+    note?: string
+  ) => void;
   deleteLent: (id: string) => void;
   setSettings: (s: Settings) => void;
   exportData: () => string;
@@ -179,10 +187,17 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
     lents,
     addLent: (l) =>
       setLents((xs) => [...xs, { ...l, repaid: [], id: uid() }]),
-    addRepayment: (id, date, amount) =>
+    updateLent: (id, patch) =>
+      setLents((xs) => xs.map((l) => (l.id === id ? { ...l, ...patch } : l))),
+    addRepayment: (id, date, amount, mode, proof, note) =>
       setLents((xs) =>
         xs.map((l) =>
-          l.id === id ? { ...l, repaid: [...l.repaid, { date, amount }] } : l
+          l.id === id
+            ? {
+                ...l,
+                repaid: [...l.repaid, { date, amount, mode, proof, note }],
+              }
+            : l
         )
       ),
     deleteLent: (id) => setLents((xs) => xs.filter((l) => l.id !== id)),

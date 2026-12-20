@@ -20,6 +20,7 @@ export interface Emi {
   date: string; // ISO yyyy-mm-dd — EMI debit date / first EMI
   endDate?: string; // ISO yyyy-mm-dd — last payment, if known
   paidMonths?: string[]; // 'yyyy-mm' keys the user marked as paid
+  proof?: string; // data URL — proof-of-payment image, downscaled
 }
 
 export interface RecurringItem {
@@ -48,9 +49,16 @@ export interface Lent {
   amount: number; // total lent
   date: string; // ISO yyyy-mm-dd — when lent
   note: string;
-  repaid: { date: string; amount: number }[]; // partial repayments
+  repaid: {
+    date: string;
+    amount: number;
+    mode?: 'cash' | 'online';
+    proof?: string; // data URL — online payment screenshot/memo
+    note?: string; // cash confirmation text, e.g. 'hand-to-hand'
+  }[]; // partial repayments
   borrowed?: boolean; // true = money you took from person (you owe them)
   rate?: number; // annual interest % — set = lend-by-interest (6mo follow-ups), unset = friendly loan (15d)
+  proof?: string; // data URL — proof image, downscaled
 }
 
 export interface Settings {
