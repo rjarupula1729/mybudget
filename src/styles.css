@@ -712,17 +712,6 @@ button.card.stat {
   padding: 1px 0;
 }
 
-.yr-chip {
-  font-size: 9px;
-  padding: 1px 7px;
-  color: var(--good);
-  border-color: var(--good);
-}
-
-.yr-chip-low {
-  color: var(--danger);
-  border-color: var(--danger);
-}
 
 .auto-budget {
   margin-top: 8px;

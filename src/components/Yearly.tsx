@@ -115,14 +115,6 @@ export default function Yearly() {
   };
 
   const withData = rows.filter((r) => r.inc > 0 || r.out > 0);
-  const best = withData.reduce(
-    (m, r) => (r.sv > (m?.sv ?? -Infinity) ? r : m),
-    withData[0]
-  );
-  const worst = withData.reduce(
-    (m, r) => (r.sv < (m?.sv ?? Infinity) ? r : m),
-    withData[0]
-  );
   const rate = tot.inc > 0 ? Math.round((tot.sv / tot.inc) * 100) : null;
 
   return (
@@ -259,9 +251,11 @@ export default function Yearly() {
                     color:
                       d === null || d === 0
                         ? 'var(--muted)'
-                        : d > 0
-                          ? 'var(--good)'
-                          : 'var(--danger)',
+                        : d > 30
+                          ? 'var(--accent)'
+                          : d > 0
+                            ? 'var(--warn)'
+                            : 'var(--danger)',
                   }}
                 >
                   {d === null
@@ -271,12 +265,6 @@ export default function Yearly() {
                       : `${pct! > 0 ? '+' : ''}${pct}%`}
                 </span>
               </span>
-              {withData.length > 1 && r === best && (
-                <span className="pill yr-chip">best</span>
-              )}
-              {withData.length > 1 && r === worst && (
-                <span className="pill yr-chip yr-chip-low">low</span>
-              )}
             </>
           );
           const hasItems = r.ins.length > 0 || r.outs.length > 0;
