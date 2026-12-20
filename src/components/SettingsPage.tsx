@@ -5,7 +5,7 @@ import {
   type ChangeEvent,
   type FormEvent,
 } from 'react';
-import { useBudget } from '../store';
+import { summarizeBackup, useBudget, type BackupSummary } from '../store';
 import { PIN_KEY, pinHash, pinIsSet } from './Lock';
 import {
   CATEGORIES,
@@ -33,6 +33,10 @@ export default function SettingsPage() {
   } = useBudget();
   const [msg, setMsg] = useState('');
   const [curOpen, setCurOpen] = useState(false);
+  const [pending, setPending] = useState<{
+    text: string;
+    summary: BackupSummary;
+  } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const [bCat, setBCat] = useState(CATEGORIES[0]);
@@ -124,11 +128,11 @@ export default function SettingsPage() {
     setPinNew('');
   };
 
-  const download = () => {
+  const download = (name = 'mybudget-backup') => {
     const blob = new Blob([exportData()], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `mybudget-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `${name}-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(a.href);
   };
@@ -137,10 +141,40 @@ export default function SettingsPage() {
     const f = ev.target.files?.[0];
     if (!f) return;
     f.text().then((text) => {
-      setMsg(importData(text) ? 'Backup imported.' : 'Invalid backup file.');
+      const summary = summarizeBackup(text);
+      if (!summary) setMsg('Invalid backup file.');
+      else {
+        setMsg('');
+        setPending({ text, summary });
+      }
     });
     ev.target.value = '';
   };
+
+  const confirmImport = () => {
+    if (!pending) return;
+    // keep the current device data recoverable before overwriting
+    download('mybudget-pre-import');
+    setMsg(
+      importData(pending.text)
+        ? 'Backup imported — a copy of your previous data was downloaded first.'
+        : 'Import failed.'
+    );
+    setPending(null);
+  };
+
+  const summaryBits = (s: BackupSummary) =>
+    [
+      s.expenses && `${s.expenses} expenses`,
+      s.incomes && `${s.incomes} incomes`,
+      s.emis && `${s.emis} EMIs`,
+      s.goals && `${s.goals} goals`,
+      s.recurring && `${s.recurring} recurring`,
+      s.lents && `${s.lents} lend/borrow`,
+      s.settings && 'settings',
+    ]
+      .filter(Boolean)
+      .join(' · ');
 
   return (
     <div className="settings">
@@ -193,6 +227,31 @@ export default function SettingsPage() {
         </div>
       </div>
       {msg && <p className="muted small">{msg}</p>}
+
+      {pending && (
+        <div className="card">
+          <p className="muted small">
+            <strong>Import this backup?</strong>
+            <br />
+            {summaryBits(pending.summary)}
+          </p>
+          <p className="dupe-msg">
+            Importing replaces ALL current data on this device — a backup of
+            the current data will be downloaded first.
+          </p>
+          <div className="btn-row">
+            <button className="btn" onClick={confirmImport}>
+              Import
+            </button>
+            <button
+              className="btn secondary"
+              onClick={() => setPending(null)}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
 
       {installEvt && (
         <div className="card">
@@ -277,7 +336,7 @@ export default function SettingsPage() {
               </p>
               <button
                 className="btn mini"
-                onClick={download}
+                onClick={() => download()}
                 style={{ marginTop: 6 }}
               >
                 Download backup first
@@ -361,8 +420,8 @@ export default function SettingsPage() {
           <h3>Data</h3>
         </summary>
         <p className="muted small">
-          Data is stored only on this device (browser storage). Export a backup
-          to move it elsewhere.
+          Data is stored only on this device. Export a backup to move it
+          elsewhere.
         </p>
         <div className="btn-row">
           <button
@@ -407,7 +466,7 @@ export default function SettingsPage() {
           >
             Yearly ledger
           </button>
-          <button className="btn secondary" onClick={download}>
+          <button className="btn secondary" onClick={() => download()}>
             Export backup
           </button>
           <button

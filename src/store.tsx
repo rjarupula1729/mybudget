@@ -2,9 +2,11 @@ import {
   createContext,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
+import { idbGet, idbSet } from './db';
 import type {
   BudgetData,
   Emi,
@@ -28,28 +30,66 @@ export const DEFAULT_SETTINGS: Settings = {
   budgets: {},
 };
 
-function load<T>(key: string, fallback: T): T {
-  try {
-    const raw = localStorage.getItem(key);
-    if (!raw) return fallback;
-    const parsed = JSON.parse(raw);
-    if (Array.isArray(fallback)) return parsed as T;
-    return { ...(fallback as object), ...parsed } as T;
-  } catch {
-    return fallback;
-  }
-}
+const mergeFallback = <T,>(fallback: T, parsed: T): T =>
+  Array.isArray(fallback)
+    ? parsed
+    : ({ ...(fallback as object), ...(parsed as object) } as T);
 
-function usePersistent<T>(key: string, fallback: T) {
-  const [value, setValue] = useState<T>(() => load(key, fallback));
+function usePersistent<T>(
+  key: string,
+  fallback: T,
+  onSaveError: () => void
+) {
+  const [value, setValue] = useState<T>(fallback);
+  const [hydrated, setHydrated] = useState(false);
+  const hydratedRef = useRef(false);
+
+  // hydrate from IndexedDB, migrating any legacy localStorage copy
   useEffect(() => {
-    try {
-      localStorage.setItem(key, JSON.stringify(value));
-    } catch {
-      // storage full / private mode — data simply won't persist
-    }
+    let alive = true;
+    (async () => {
+      let parsed: T | undefined;
+      let hadLegacy = false;
+      try {
+        parsed = await idbGet<T>(key);
+      } catch {
+        parsed = undefined;
+      }
+      if (parsed === undefined) {
+        const raw = localStorage.getItem(key);
+        if (raw) {
+          try {
+            parsed = JSON.parse(raw) as T;
+            hadLegacy = true;
+          } catch {
+            parsed = undefined;
+          }
+        }
+      }
+      if (!alive) return;
+      hydratedRef.current = true;
+      if (parsed !== undefined)
+        setValue(mergeFallback(fallback, parsed));
+      setHydrated(true);
+      if (hadLegacy)
+        // once the migrated copy lands in IndexedDB, free the old slot
+        idbSet(key, parsed)
+          .then(() => localStorage.removeItem(key))
+          .catch(() => {});
+    })();
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+
+  useEffect(() => {
+    if (!hydratedRef.current) return;
+    idbSet(key, value).catch(onSaveError);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, value]);
-  return [value, setValue] as const;
+
+  return [value, setValue, hydrated] as const;
 }
 
 interface BudgetState {
@@ -93,23 +133,90 @@ interface BudgetState {
 
 const BudgetContext = createContext<BudgetState | null>(null);
 
+export interface BackupSummary {
+  expenses: number;
+  incomes: number;
+  emis: number;
+  goals: number;
+  recurring: number;
+  lents: number;
+  settings: boolean;
+}
+
+/* Parses + validates a backup file and returns record counts, or null if
+   the file isn't a recognizable MyBudget backup. */
+export function summarizeBackup(json: string): BackupSummary | null {
+  try {
+    const d = JSON.parse(json) as Partial<BudgetData>;
+    if (!d || typeof d !== 'object' || Array.isArray(d)) return null;
+    const has =
+      Array.isArray(d.expenses) ||
+      Array.isArray(d.incomes) ||
+      Array.isArray(d.emis) ||
+      Array.isArray(d.goals) ||
+      Array.isArray(d.recurring) ||
+      Array.isArray(d.lents) ||
+      (!!d.settings && typeof d.settings === 'object');
+    if (!has) return null;
+    const len = (v: unknown) => (Array.isArray(v) ? v.length : 0);
+    return {
+      expenses: len(d.expenses),
+      incomes: len(d.incomes),
+      emis: len(d.emis),
+      goals: len(d.goals),
+      recurring: len(d.recurring),
+      lents: len(d.lents),
+      settings: !!d.settings && typeof d.settings === 'object',
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function BudgetProvider({ children }: { children: ReactNode }) {
-  const [expenses, setExpenses] = usePersistent<Expense[]>('mb:expenses', []);
-  const [incomes, setIncomes] = usePersistent<Income[]>('mb:incomes', []);
-  const [emis, setEmis] = usePersistent<Emi[]>('mb:emis', []);
-  const [goals, setGoals] = usePersistent<SavingsGoal[]>('mb:goals', []);
-  const [recurring, setRecurring] = usePersistent<RecurringItem[]>(
+  const [saveFailed, setSaveFailed] = useState(false);
+  const onSaveError = () => setSaveFailed(true);
+  const [expenses, setExpenses, exReady] = usePersistent<Expense[]>(
+    'mb:expenses',
+    [],
+    onSaveError
+  );
+  const [incomes, setIncomes, inReady] = usePersistent<Income[]>(
+    'mb:incomes',
+    [],
+    onSaveError
+  );
+  const [emis, setEmis, emReady] = usePersistent<Emi[]>(
+    'mb:emis',
+    [],
+    onSaveError
+  );
+  const [goals, setGoals, gReady] = usePersistent<SavingsGoal[]>(
+    'mb:goals',
+    [],
+    onSaveError
+  );
+  const [recurring, setRecurring, rReady] = usePersistent<RecurringItem[]>(
     'mb:recurring',
-    []
+    [],
+    onSaveError
   );
-  const [lents, setLents] = usePersistent<Lent[]>('mb:lents', []);
-  const [settings, setSettingsState] = usePersistent<Settings>(
+  const [lents, setLents, lReady] = usePersistent<Lent[]>(
+    'mb:lents',
+    [],
+    onSaveError
+  );
+  const [settings, setSettingsState, sReady] = usePersistent<Settings>(
     'mb:settings',
-    DEFAULT_SETTINGS
+    DEFAULT_SETTINGS,
+    onSaveError
   );
+  const ready =
+    exReady && inReady && emReady && gReady && rReady && lReady && sReady;
 
   // migrate legacy records: old EMIs used startDate/endDate, no `date`
   useEffect(() => {
+    if (!ready) return;
     setEmis((xs) =>
       xs.map((e) => {
         const legacy = e as Emi & { startDate?: string };
@@ -118,10 +225,12 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
           : { ...e, date: legacy.startDate ?? legacy.endDate ?? '' };
       })
     );
-  }, [setEmis]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready]);
 
   // auto-create entries for recurring items in months not yet generated
   useEffect(() => {
+    if (!ready) return;
     const cur = currentMonthKey();
     const addE: Expense[] = [];
     const addI: Income[] = [];
@@ -155,7 +264,7 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
     if (addI.length) setIncomes((xs) => [...xs, ...addI]);
     setRecurring(next);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [ready]);
 
   const state: BudgetState = {
     expenses,
@@ -242,8 +351,22 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
     },
   };
 
+  if (!ready)
+    return (
+      <div className="sw-banner" style={{ top: '40%' }}>
+        <span>Loading your data…</span>
+      </div>
+    );
+
   return (
-    <BudgetContext.Provider value={state}>{children}</BudgetContext.Provider>
+    <BudgetContext.Provider value={state}>
+      {saveFailed && (
+        <div className="sw-banner">
+          <span>Couldn't save — device storage may be full. Export a backup.</span>
+        </div>
+      )}
+      {children}
+    </BudgetContext.Provider>
   );
 }
 

@@ -165,6 +165,15 @@ export default function Dashboard({ sugs }: { sugs: Suggestion[] }) {
 
   const fundedGoals = goals.filter((g) => g.savedAmount > 0);
   const goalTotal = fundedGoals.reduce((a, g) => a + g.savedAmount, 0);
+  // actual top-ups recorded this month across all goals
+  const monthGoalAdd = useMemo(
+    () =>
+      goals
+        .flatMap((g) => g.history ?? [])
+        .filter((h) => monthKey(h.date) === month)
+        .reduce((a, h) => a + h.amount, 0),
+    [goals, month]
+  );
   const savingsSlices: Slice[] = fundedGoals.map((g, i) => ({
     label: g.name,
     value: g.savedAmount,
@@ -399,6 +408,23 @@ export default function Dashboard({ sugs }: { sugs: Suggestion[] }) {
     setApplied((xs) => [...xs, name]);
   };
 
+  // savings stat footer — one horizontal line, keeps box height fixed
+  const savingsSubs: ReactNode[] = [];
+  if (momDelta !== null)
+    savingsSubs.push(
+      <span
+        key="mom"
+        style={{ color: momDelta >= 0 ? 'var(--good)' : 'var(--danger)' }}
+      >
+        {momDelta >= 0 ? '▲' : '▼'}
+        {fmtCompact(Math.abs(momDelta), c)} vs {monthShort(prev)}
+      </span>
+    );
+  if (rate !== null) savingsSubs.push(`${rate.toFixed(0)}% saved`);
+  if (monthGoalAdd > 0)
+    savingsSubs.push(`+${fmtCompact(monthGoalAdd, c)} to goals`);
+  savingsSubs.push(`${fmtCompact(est, c)} all-time`);
+
   const statBtn = (v: View, label: string, value: ReactNode) => (
     <button
       className={view === v ? 'card stat stat-btn stat-active' : 'card stat stat-btn'}
@@ -462,22 +488,13 @@ export default function Dashboard({ sugs }: { sugs: Suggestion[] }) {
             }}
           >
             {income ? fmtMoney(estMonth, c) : '—'}
-            {momDelta !== null && (
-              <small
-                className="stat-sub"
-                style={{
-                  color: momDelta >= 0 ? 'var(--good)' : 'var(--danger)',
-                }}
-              >
-                {momDelta >= 0 ? '▲' : '▼'}
-                {fmtCompact(Math.abs(momDelta), c)} vs {monthShort(prev)}
-              </small>
-            )}
-            {rate !== null && (
-              <small className="stat-sub">{rate.toFixed(0)}% saved</small>
-            )}
             <small className="stat-sub">
-              {fmtCompact(est, c)} all-time
+              {savingsSubs.map((s, i) => (
+                <span key={i}>
+                  {i > 0 && ' · '}
+                  {s}
+                </span>
+              ))}
             </small>
           </span>
         )}

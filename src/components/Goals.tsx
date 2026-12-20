@@ -2,8 +2,6 @@ import { useState, type FormEvent } from 'react';
 import { useBudget } from '../store';
 import type { SavingsGoal } from '../types';
 import {
-  bankedSavings,
-  currentMonthKey,
   fmtMoney,
   monthLabel,
   monthsUntil,
@@ -160,27 +158,11 @@ const GOAL_PRESETS = [
 ];
 
 export default function Goals() {
-  const {
-    goals,
-    addGoal,
-    updateGoal,
-    settings,
-    expenses,
-    incomes,
-    emis,
-    lents,
-  } = useBudget();
+  const { goals, addGoal, updateGoal, settings } = useBudget();
   const c = settings.currency;
-  const banked = bankedSavings(
-    expenses,
-    incomes,
-    emis,
-    lents,
-    currentMonthKey()
-  );
   const allocated = goals.reduce((a, g) => a + g.savedAmount, 0);
-  const unallocated = banked - allocated;
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [addOpen, setAddOpen] = useState(false);
   const [preset, setPreset] = useState(GOAL_PRESETS[0]);
   const [custom, setCustom] = useState('');
   const name = preset === 'custom' ? custom : preset;
@@ -190,6 +172,7 @@ export default function Goals() {
 
   const resetForm = () => {
     setEditingId(null);
+    setAddOpen(false);
     setPreset(GOAL_PRESETS[0]);
     setCustom('');
     setTarget('');
@@ -199,6 +182,7 @@ export default function Goals() {
 
   const startEdit = (g: SavingsGoal) => {
     setEditingId(g.id);
+    setAddOpen(true);
     if (GOAL_PRESETS.includes(g.name)) {
       setPreset(g.name);
       setCustom('');
@@ -256,16 +240,28 @@ export default function Goals() {
       <div className="card stat">
         <span className="stat-label">Banked savings</span>
         <span className="stat-value">
-          {fmtMoney(Math.max(banked, 0), c)}
+          {fmtMoney(allocated, c)}
           <small className="stat-sub">
-            {fmtMoney(allocated, c)} in goals ·{' '}
-            {fmtMoney(Math.max(unallocated, 0), c)} unallocated
+            {goals.length} goal{goals.length === 1 ? '' : 's'}
           </small>
         </span>
       </div>
 
-      <div className="card">
-        <h3>{editingId ? 'Edit saving' : 'New fund'}</h3>
+      <div className="btn-row">
+        <button className="btn mini" onClick={() => setAddOpen((o) => !o)}>
+          {addOpen ? '− New fund' : '+ New fund'}
+        </button>
+      </div>
+
+      {addOpen && (
+        <details
+          className="card collapse"
+          open
+          onToggle={(e) => setAddOpen(e.currentTarget.open)}
+        >
+          <summary>
+            <h3>{editingId ? 'Edit saving' : 'New fund'}</h3>
+          </summary>
         <form className="form" onSubmit={submit}>
           <select value={preset} onChange={(e) => setPreset(e.target.value)}>
             {GOAL_PRESETS.map((g) => (
@@ -315,18 +311,17 @@ export default function Goals() {
             <button className="btn mini" type="submit">
               {editingId ? 'Update saving' : 'Set target'}
             </button>
-            {editingId && (
-              <button
-                type="button"
-                className="btn mini"
-                onClick={resetForm}
-              >
-                Cancel
-              </button>
-            )}
+            <button
+              type="button"
+              className="btn mini"
+              onClick={resetForm}
+            >
+              Cancel
+            </button>
           </div>
         </form>
-      </div>
+        </details>
+      )}
 
       {goals.length === 0 && (
         <p className="muted center">
