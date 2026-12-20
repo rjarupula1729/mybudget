@@ -49,32 +49,35 @@ export function incomeForMonth(key: string, incomes: Income[]): number {
     .reduce((a, i) => a + i.amount, 0);
 }
 
-/** EMI amounts that count as an expense in month `key`: a past month fully
+/** Whether an EMI counts as an expense in month `key`: a past month fully
     (its debit day has passed), the current month only once the debit day
     arrives — earlier if the user marked it paid. */
+export function emiDueInMonth(
+  e: Emi,
+  key: string,
+  today = todayISO()
+): boolean {
+  const cur = currentMonthKey();
+  if (monthKey(e.date) > key || (e.endDate && monthKey(e.endDate) < key))
+    return false;
+  if (e.paidMonths?.includes(key)) return true;
+  if (key < cur) return true;
+  if (key > cur) return false;
+  const due = Math.min(
+    new Date(e.date + 'T00:00:00').getDate(),
+    daysInMonth(key)
+  );
+  return Number(today.slice(8, 10)) >= due;
+}
+
+/** Total EMI expense for month `key` — see emiDueInMonth. */
 export function emiForMonth(
   key: string,
   emis: Emi[],
   today = todayISO()
 ): number {
-  const cur = currentMonthKey();
-  const day = Number(today.slice(8, 10));
   return emis
-    .filter((e) => {
-      if (
-        monthKey(e.date) > key ||
-        (e.endDate && monthKey(e.endDate) < key)
-      )
-        return false;
-      if (e.paidMonths?.includes(key)) return true;
-      if (key < cur) return true;
-      if (key > cur) return false;
-      const due = Math.min(
-        new Date(e.date + 'T00:00:00').getDate(),
-        daysInMonth(key)
-      );
-      return day >= due;
-    })
+    .filter((e) => emiDueInMonth(e, key, today))
     .reduce((a, e) => a + e.amount, 0);
 }
 

@@ -20,8 +20,16 @@ self.addEventListener('install', (e) => {
       .then((c) =>
         c.addAll(ASSETS.map((u) => new Request(u, { cache: 'no-cache' })))
       )
+      // if precache fails mid-update, still activate — a worker stuck in
+      // waiting never fires controllerchange and the app stays stale
+      .catch(() => {})
       .then(() => self.skipWaiting())
   );
+});
+
+// let the page force a waiting worker to activate
+self.addEventListener('message', (e) => {
+  if (e.data === 'SKIP_WAITING') self.skipWaiting();
 });
 
 self.addEventListener('activate', (e) => {

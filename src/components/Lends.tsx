@@ -127,7 +127,7 @@ export default function Lends() {
         const due = cycle >= 1;
         const nextIn = REMIND_EVERY - (days % REMIND_EVERY);
         return (
-          <div className="card" key={l.id}>
+          <div className="card" key={l.id} id={`lent-${l.id}`}>
             <div className="emi-head">
               <div>
                 <strong>{l.person}</strong>

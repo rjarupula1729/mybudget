@@ -6,7 +6,13 @@ import {
   type FormEvent,
 } from 'react';
 import { useBudget } from '../store';
-import { CATEGORIES, fmtMoney } from '../utils';
+import {
+  CATEGORIES,
+  currentMonthKey,
+  fmtMoney,
+  monthKey,
+  shiftMonth,
+} from '../utils';
 import Lends from './Lends';
 
 const PRESET_CURRENCIES = ['₹', '$', '€', '£', '¥', 'د.إ', 'RM', 'R'];
@@ -64,7 +70,31 @@ export default function SettingsPage() {
     setBAmt('');
   };
 
-  const budgetList = CATEGORIES.filter((cat) => settings.budgets[cat]);
+  const budgetList = Object.keys(settings.budgets).filter(
+    (cat) => settings.budgets[cat]
+  );
+
+  const autoBudgets = () => {
+    const months = [1, 2, 3].map((i) => shiftMonth(currentMonthKey(), -i));
+    const acc = new Map<string, number>();
+    for (const e of expenses) {
+      const k = monthKey(e.date);
+      if (months.includes(k))
+        acc.set(e.category, (acc.get(e.category) ?? 0) + e.amount);
+    }
+    if (!acc.size) {
+      setMsg('No expenses in the last 3 months to base budgets on.');
+      return;
+    }
+    const budgets = { ...settings.budgets };
+    acc.forEach((sum, cat) => {
+      budgets[cat] = Math.ceil((sum / months.length) * 1.1 / 100) * 100;
+    });
+    setSettings({ ...settings, budgets });
+    setMsg(
+      `Budgets set for ${acc.size} categories from your 3-month average (+10% buffer).`
+    );
+  };
 
   const download = () => {
     const blob = new Blob([exportData()], { type: 'application/json' });
@@ -179,6 +209,12 @@ export default function SettingsPage() {
             Set
           </button>
         </form>
+        <button
+          className="btn secondary mini auto-budget"
+          onClick={autoBudgets}
+        >
+          Auto-set from 3-mo avg
+        </button>
         {budgetList.length > 0 && (
           <div style={{ marginTop: 12 }}>
             {budgetList.map((cat) => (

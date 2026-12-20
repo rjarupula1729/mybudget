@@ -211,7 +211,7 @@ export default function Emis() {
             )
           : null;
         return (
-          <div className="card" key={e.id}>
+          <div className="card" key={e.id} id={`emi-${e.id}`}>
             <div className="emi-head">
               <div>
                 <strong>{e.name}</strong>

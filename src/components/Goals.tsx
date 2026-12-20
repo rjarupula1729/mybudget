@@ -48,7 +48,10 @@ function SavingCard({
   };
 
   return (
-    <div className="card">
+    <div
+      className="card"
+      id={`goal-${goal.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
+    >
       <div className="emi-head">
         <div>
           <strong>{goal.name}</strong>

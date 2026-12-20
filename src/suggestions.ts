@@ -1,4 +1,4 @@
-import type { Emi, Expense, Income, SavingsGoal, Settings } from './types';
+import type { Emi, Expense, Income, Lent, SavingsGoal, Settings } from './types';
 import {
   currentMonthKey,
   daysUntil,
@@ -12,9 +12,19 @@ import {
   shiftMonth,
 } from './utils';
 
+export type SuggestionTab =
+  | 'dashboard'
+  | 'income'
+  | 'expenses'
+  | 'emis'
+  | 'goals'
+  | 'settings';
+
 export interface Suggestion {
   level: 'danger' | 'warn' | 'info' | 'good';
   text: string;
+  tab?: SuggestionTab; // where to navigate when tapped
+  targetId?: string; // DOM id to scroll to on that page
 }
 
 export function buildSuggestions(
@@ -22,7 +32,8 @@ export function buildSuggestions(
   incomes: Income[],
   emis: Emi[],
   goals: SavingsGoal[],
-  settings: Settings
+  settings: Settings,
+  lents: Lent[] = []
 ): Suggestion[] {
   const s: Suggestion[] = [];
   const cur = currentMonthKey();
@@ -42,13 +53,22 @@ export function buildSuggestions(
 
   if (!income)
     s.push({
-      level: 'info',
-      text: "Log this month's salary in the Income tab (or set a default income in Settings) to unlock savings insights.",
+      level: 'warn',
+      tab: 'income',
+      text: "Log this month's salary in the Income tab to unlock savings insights.",
     });
   if (!expenses.length)
-    s.push({ level: 'info', text: 'Add your first expense to start tracking.' });
+    s.push({
+      level: 'warn',
+      tab: 'expenses',
+      text: 'Add your first expense to start tracking.',
+    });
   else if (!curExp.length)
-    s.push({ level: 'info', text: 'No expenses logged this month yet.' });
+    s.push({
+      level: 'info',
+      tab: 'expenses',
+      text: 'No expenses logged this month yet.',
+    });
 
   const byCat = (xs: Expense[]) => {
     const m = new Map<string, number>();
@@ -64,11 +84,13 @@ export function buildSuggestions(
       if (amt > budget)
         s.push({
           level: 'danger',
+          tab: 'expenses',
           text: `${cat}: ${fmtMoney(amt, c)} spent — over your ${fmtMoney(budget, c)} budget by ${fmtMoney(amt - budget, c)}.`,
         });
-      else if (amt > budget * 0.8)
+      else if (amt >= budget * 0.8 && amt < budget)
         s.push({
           level: 'warn',
+          tab: 'expenses',
           text: `${cat}: ${fmtMoney(amt, c)} of ${fmtMoney(budget, c)} budget used (${Math.round((amt / budget) * 100)}%).`,
         });
     }
@@ -77,6 +99,7 @@ export function buildSuggestions(
     if (p > 0 && amt > p * 1.25 && amt - p >= floor)
       s.push({
         level: 'warn',
+        tab: 'expenses',
         text: `${cat} spending is up ${Math.round((amt / p - 1) * 100)}% vs last month (${fmtMoney(p, c)} → ${fmtMoney(amt, c)}).`,
       });
   }
@@ -93,6 +116,7 @@ export function buildSuggestions(
     if (share >= 0.35)
       s.push({
         level: 'warn',
+        tab: 'expenses',
         text: `${topCat} is your biggest expense at ${Math.round(share * 100)}% of this month's spending (${fmtMoney(topAmt, c)}). Consider a budget cap for it in Settings.`,
       });
   }
@@ -100,11 +124,13 @@ export function buildSuggestions(
   if (prevTotal > 0 && curTotal > prevTotal * 1.2)
     s.push({
       level: 'warn',
+      tab: 'expenses',
       text: `Total spending is up ${Math.round((curTotal / prevTotal - 1) * 100)}% vs last month.`,
     });
   else if (prevTotal > 0 && curTotal < prevTotal * 0.85)
     s.push({
       level: 'good',
+      tab: 'expenses',
       text: `Spending is down ${Math.round((1 - curTotal / prevTotal) * 100)}% vs last month. Keep it up.`,
     });
 
@@ -115,17 +141,20 @@ export function buildSuggestions(
     if (saved < 0)
       s.push({
         level: 'danger',
+        tab: 'dashboard',
         text: `This month's outflow (${fmtMoney(outflow, c)}) exceeds your income by ${fmtMoney(-saved, c)}.`,
       });
     else if (rate < settings.savingsTargetPct) {
       const cut = (income * settings.savingsTargetPct) / 100 - saved;
       s.push({
         level: 'warn',
+        tab: 'dashboard',
         text: `Savings rate ${rate.toFixed(0)}% is below your ${settings.savingsTargetPct}% target. Cut ~${fmtMoney(cut, c)} of spending to get back on track.`,
       });
     } else
       s.push({
         level: 'good',
+        tab: 'dashboard',
         text: `Savings rate ${rate.toFixed(0)}% — on target (${settings.savingsTargetPct}%).`,
       });
 
@@ -134,11 +163,13 @@ export function buildSuggestions(
       if (burden > 50)
         s.push({
           level: 'danger',
+          tab: 'emis',
           text: `EMIs take ${burden.toFixed(0)}% of income — very high. Avoid new loans and prioritize the highest-interest EMI.`,
         });
       else if (burden > 40)
         s.push({
           level: 'warn',
+          tab: 'emis',
           text: `EMI burden is ${burden.toFixed(0)}% of income — above the recommended 40% limit.`,
         });
     }
@@ -155,22 +186,28 @@ export function buildSuggestions(
     if (income > 0 && projected + emiTotal > income)
       s.push({
         level: 'warn',
+        tab: 'expenses',
         text: `Pace check: ${fmtMoney(curTotal / dayOfMonth, c)}/day projects ~${fmtMoney(projected, c)} this month — plus EMIs that exceeds income. Slow down discretionary spend.`,
       });
     else
       s.push({
         level: 'info',
+        tab: 'expenses',
         text: `Pace: ${fmtMoney(Math.round(curTotal / dayOfMonth), c)}/day — projected ~${fmtMoney(projected, c)} this month.`,
       });
   }
 
-  // EMI debits due within 3 days
+  // EMI debits due within 3 days (skip ones already marked paid)
   for (const e of activeEmis) {
     const day = new Date(e.date + 'T00:00:00').getDate();
-    const d = daysUntil(nextDebitIso(day));
+    const nextIso = nextDebitIso(day);
+    if (e.paidMonths?.includes(monthKey(nextIso))) continue;
+    const d = daysUntil(nextIso);
     if (d <= 3)
       s.push({
         level: d === 0 ? 'danger' : 'warn',
+        tab: 'emis',
+        targetId: `emi-${e.id}`,
         text: `${e.name} EMI ${fmtMoney(e.amount, c)} debits ${
           d === 0 ? 'today' : `in ${d} day${d === 1 ? '' : 's'}`
         } (the ${ordinalNum(day)}).`,
@@ -183,17 +220,22 @@ export function buildSuggestions(
     if (m <= 3)
       s.push({
         level: 'good',
+        tab: 'emis',
+        targetId: `emi-${e.id}`,
         text: `${e.name} EMI ends in ${m} month${m === 1 ? '' : 's'} — freeing ${fmtMoney(e.amount, c)}/month. Redirect it to savings.`,
       });
   }
 
   for (const g of goals) {
     if (!g.deadline || g.savedAmount >= g.targetAmount) continue;
+    const goalSlug = g.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-');
     const mLeft = monthsUntil(g.deadline);
     const remaining = g.targetAmount - g.savedAmount;
     if (mLeft <= 0) {
       s.push({
         level: 'warn',
+        tab: 'goals',
+        targetId: `goal-${goalSlug}`,
         text: `Saving "${g.name}" passed its deadline — ${fmtMoney(remaining, c)} still to go.`,
       });
       continue;
@@ -202,12 +244,32 @@ export function buildSuggestions(
     if (income > 0 && need > income * 0.4)
       s.push({
         level: 'warn',
+        tab: 'goals',
+        targetId: `goal-${goalSlug}`,
         text: `Saving "${g.name}" needs ${fmtMoney(need, c)}/month for ${mLeft} months — that may be too aggressive.`,
       });
     else
       s.push({
         level: 'info',
+        tab: 'goals',
+        targetId: `goal-${goalSlug}`,
         text: `Saving "${g.name}": put aside ${fmtMoney(need, c)}/month to hit the deadline.`,
+      });
+  }
+
+  // pending lends idle 15+ days → follow-up reminders
+  for (const l of lents) {
+    const pending = l.amount - l.repaid.reduce((a, r) => a + r.amount, 0);
+    if (pending <= 0) continue;
+    const days = Math.floor(
+      (Date.now() - new Date(l.date + 'T00:00:00').getTime()) / 86_400_000
+    );
+    if (days >= 15)
+      s.push({
+        level: 'warn',
+        tab: 'settings',
+        targetId: `lent-${l.id}`,
+        text: `${fmtMoney(pending, c)} owed by ${l.person} — ${days} days since lent (follow-up #${Math.floor(days / 15)} due).`,
       });
   }
 

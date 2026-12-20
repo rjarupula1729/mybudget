@@ -6,6 +6,7 @@ import {
   bankedSavings,
   currentMonthKey,
   daysInMonth,
+  emiDueInMonth,
   emiForMonth,
   fmtCompact,
   fmtMoney,
@@ -18,6 +19,7 @@ import {
   todayISO,
 } from '../utils';
 import { Donut, type Slice } from './Donut';
+import Yearly from './Yearly';
 
 type View = 'all' | 'spent' | 'emis' | 'income' | 'savings';
 
@@ -48,8 +50,12 @@ export default function Dashboard() {
     updateGoal,
   } = useBudget();
   const [view, setView] = useState<View>('all');
-  const [chartType, setChartType] = useState<'bar' | 'line'>('bar');
+  const [chartType, setChartType] = useState<'bar' | 'line' | 'daily'>(
+    'bar'
+  );
+  const [dailyMonth, setDailyMonth] = useState(currentMonthKey());
   const [applied, setApplied] = useState<string[]>([]);
+  const [yearOpen, setYearOpen] = useState(false);
   const c = settings.currency;
   const month = currentMonthKey();
 
@@ -99,15 +105,7 @@ export default function Dashboard() {
   const spentSlices = slice([...byCat.entries()]);
 
   const emiSlices = activeEmis
-    .filter((e) => {
-      const due = Math.min(
-        new Date(e.date + 'T00:00:00').getDate(),
-        daysInMonth(month)
-      );
-      return (
-        e.paidMonths?.includes(month) || Number(todayISO().slice(8, 10)) >= due
-      );
-    })
+    .filter((e) => emiDueInMonth(e, month))
     .map((e, i) => ({
       label: e.name,
       value: e.amount,
@@ -169,20 +167,14 @@ export default function Dashboard() {
     hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
   const toggle = (v: View) => setView((prev) => (prev === v ? 'all' : v));
 
-  const sugs = buildSuggestions(expenses, incomes, emis, goals, settings);
-  for (const l of lents) {
-    const pending =
-      l.amount - l.repaid.reduce((a, r) => a + r.amount, 0);
-    if (pending <= 0) continue;
-    const days = Math.floor(
-      (Date.now() - new Date(l.date + 'T00:00:00').getTime()) / 86_400_000
-    );
-    if (days >= 15)
-      sugs.push({
-        level: 'warn',
-        text: `${fmtMoney(pending, c)} owed by ${l.person} — ${days} days since lent (follow-up #${Math.floor(days / 15)} due).`,
-      });
-  }
+  const sugs = buildSuggestions(
+    expenses,
+    incomes,
+    emis,
+    goals,
+    settings,
+    lents
+  );
 
   // 6-month trend — stacked: savings (top) + EMIs + spent (bottom)
   const trend = Array.from({ length: 6 }, (_, i) =>
@@ -191,15 +183,17 @@ export default function Dashboard() {
     const sp = expenses
       .filter((e) => monthKey(e.date) === k)
       .reduce((a, e) => a + e.amount, 0);
-    const em = emis
-      .filter(
-        (e) =>
-          monthKey(e.date) <= k &&
-          (!e.endDate || monthKey(e.endDate) >= k)
-      )
-      .reduce((a, e) => a + e.amount, 0);
+    const em = emiForMonth(k, emis);
     const inc = incomeForMonth(k, incomes);
-    const sv = Math.max(inc - sp - em, 0);
+    const lent =
+      lents
+        .filter((l) => monthKey(l.date) === k)
+        .reduce((a, l) => a + l.amount, 0) -
+      lents
+        .flatMap((l) => l.repaid)
+        .filter((r) => monthKey(r.date) === k)
+        .reduce((a, r) => a + r.amount, 0);
+    const sv = Math.max(inc - sp - em - lent, 0);
     return {
       k,
       total: sp + em + sv,
@@ -213,6 +207,22 @@ export default function Dashboard() {
     };
   });
   const tMax = Math.max(...trend.map((t) => t.total), 1);
+
+  // daily view — per-day spend bars for the picked month
+  const dimD = daysInMonth(dailyMonth);
+  const todayD =
+    dailyMonth === month ? new Date().getDate() : dimD + 1;
+  const daily = Array.from({ length: dimD }, (_, d) =>
+    expenses
+      .filter(
+        (e) =>
+          e.date ===
+          `${dailyMonth}-${String(d + 1).padStart(2, '0')}`
+      )
+      .reduce((a, e) => a + e.amount, 0)
+  );
+  const dailyMax = Math.max(...daily, 1);
+
   const SERIES = [
     { label: 'Expenses', color: '#0d9488' },
     { label: 'EMIs', color: '#475569' },
@@ -251,11 +261,7 @@ export default function Dashboard() {
           .forEach((e) => add(e.category, i, e.amount));
       else if (view === 'emis')
         emis
-          .filter(
-            (e) =>
-              monthKey(e.date) <= t.k &&
-              (!e.endDate || monthKey(e.endDate) >= t.k)
-          )
+          .filter((e) => emiDueInMonth(e, t.k))
           .forEach((e) => add(e.name, i, e.amount));
       else if (view === 'income') {
         const incs = incomes.filter((x) => monthKey(x.date) === t.k);
@@ -315,7 +321,16 @@ export default function Dashboard() {
     ...trend.map((_, i) => drill.reduce((a, d) => a + d.vals[i], 0)),
     1
   );
-  const lineMax = Math.max(...chartSeries.flatMap((s) => s.vals), 1);
+  // benchmark: monthly savings-target line (income × target %)
+  const showTarget = view === 'all' || view === 'savings';
+  const targetVals = trend.map(
+    (t) => (t.inc * settings.savingsTargetPct) / 100
+  );
+  const lineMax = Math.max(
+    ...chartSeries.flatMap((s) => s.vals),
+    ...(showTarget ? targetVals : [0]),
+    1
+  );
   const linePts = chartSeries.map((s) =>
     s.vals.map((v, i) => ({
       x: 20 + i * (260 / (trend.length - 1)),
@@ -323,6 +338,10 @@ export default function Dashboard() {
       v,
     }))
   );
+  const targetPts = targetVals.map((v, i) => ({
+    x: 20 + i * (260 / (trend.length - 1)),
+    y: 100 - (v / lineMax) * 90,
+  }));
 
   const applyPlan = (name: string, amt: number) => {
     const entry = {
@@ -351,18 +370,28 @@ export default function Dashboard() {
   const statBtn = (v: View, label: string, value: ReactNode) => (
     <button
       className={view === v ? 'card stat stat-btn stat-active' : 'card stat stat-btn'}
+      style={{ borderLeft: `3px solid ${SEL_COLOR[v]}` }}
       onClick={() => toggle(v)}
     >
-      <span className="stat-label">{label}</span>
+      <span className="stat-label" style={{ color: SEL_COLOR[v] }}>
+        {label}
+      </span>
       <span className="stat-value">{value}</span>
     </button>
   );
 
   return (
     <>
-      <div>
+      <div className="greet-row">
         <h2 className="page-title">{greeting}</h2>
-        <p className="muted sub-title">{monthLabel(month)} overview</p>
+        <span className="greet-right">
+          <button className="btn mini" onClick={() => setYearOpen(true)}>
+            {month.slice(0, 4)} ▾
+          </button>
+          <span className="muted sub-title">
+            {monthLabel(month)} overview
+          </span>
+        </span>
       </div>
 
       <div className="stats">
@@ -419,21 +448,33 @@ export default function Dashboard() {
         (() => {
           const daysLeft =
             daysInMonth(month) - new Date().getDate() + 1;
+          const perDay = Math.max(
+            0,
+            Math.floor(estMonth / daysLeft)
+          );
+          // vs a day's fair share of income: very low → red,
+          // near the line → green, comfortably above → blue
+          const dayShare = income / daysInMonth(month);
+          const tone =
+            perDay < dayShare * 0.5
+              ? 'var(--danger)'
+              : perDay < dayShare * 1.5
+                ? 'var(--good)'
+                : '#2563eb';
           return (
-            <div className="card stat">
+            <div
+              className="card safe-strip"
+              style={{ borderLeft: `3px solid ${tone}` }}
+            >
               <span className="stat-label">Safe to spend</span>
-              <span
-                className="stat-value"
-                style={{ color: estMonth > 0 ? undefined : 'var(--danger)' }}
-              >
+              <strong className="safe-amt" style={{ color: tone }}>
+                {fmtMoney(perDay, c)}/day
+              </strong>
+              <span className="muted small">
                 {estMonth > 0
-                  ? `${fmtMoney(Math.floor(estMonth / daysLeft), c)}/day`
-                  : 'Over budget'}
+                  ? `${daysLeft}d left in ${monthShort(month)} · ${fmtCompact(Math.max(est, 0), c)} banked`
+                  : `over budget by ${fmtMoney(-estMonth, c)} · ${daysLeft}d left`}
               </span>
-              <small className="stat-sub">
-                {daysLeft} day{daysLeft === 1 ? '' : 's'} left in{' '}
-                {monthShort(month)} · {fmtMoney(Math.max(est, 0), c)} banked
-              </small>
             </div>
           );
         })()}
@@ -481,13 +522,13 @@ export default function Dashboard() {
         <div className="chart-head">
           <h3>6-month trend</h3>
           <div className="chart-toggle">
-            {(['bar', 'line'] as const).map((t) => (
+            {(['bar', 'line', 'daily'] as const).map((t) => (
               <button
                 key={t}
                 className={chartType === t ? 'ct-btn active' : 'ct-btn'}
                 onClick={() => setChartType(t)}
               >
-                {t === 'bar' ? 'Bars' : 'Line'}
+                {t === 'bar' ? 'Bars' : t === 'line' ? 'Line' : 'Daily'}
               </button>
             ))}
           </div>
@@ -547,9 +588,131 @@ export default function Dashboard() {
               );
             })}
           </div>
+        ) : chartType === 'daily' ? (
+          <div className="daily-wrap">
+            {(() => {
+              const step = 260 / Math.max(dimD - 1, 1);
+              const pts = daily.map((v, i) => ({
+                x: 20 + i * step,
+                y: 100 - (v / dailyMax) * 90,
+                v,
+                d: i + 1,
+              }));
+              const peak = pts.reduce(
+                (m, p) => (p.v > m.v ? p : m),
+                pts[0]
+              );
+              // benchmark: that month's income per day (the "line")
+              const benchD =
+                incomeForMonth(dailyMonth, incomes) / dimD;
+              const benchY = Math.max(
+                10,
+                100 - (benchD / dailyMax) * 90
+              );
+              return (
+                <svg viewBox="0 0 300 112" className="linechart daily-chart">
+                  {benchD > 0 && (
+                    <g>
+                      <line
+                        x1="14"
+                        x2="292"
+                        y1={benchY}
+                        y2={benchY}
+                        stroke="#94a3b8"
+                        strokeWidth="1.2"
+                        strokeDasharray="4 3"
+                      />
+                      <text
+                        x="292"
+                        y={benchY - 3}
+                        textAnchor="end"
+                        className="line-val"
+                      >
+                        {fmtCompact(benchD, c)}/day
+                      </text>
+                    </g>
+                  )}
+                  <polyline
+                    fill="none"
+                    stroke="#0d9488"
+                    strokeWidth="2.5"
+                    strokeLinejoin="round"
+                    points={pts.map((p) => `${p.x},${p.y}`).join(' ')}
+                  />
+                  {peak.v > 0 && (
+                    <text
+                      x={peak.x}
+                      y={Math.max(peak.y - 7, 8)}
+                      textAnchor="middle"
+                      className="line-val"
+                    >
+                      {fmtCompact(peak.v, c)}
+                    </text>
+                  )}
+                  {pts.map((p) => (
+                    <circle
+                      key={p.d}
+                      cx={p.x}
+                      cy={p.y}
+                      r="2.4"
+                      fill={p.d > todayD ? '#e5e7eb' : '#fff'}
+                      stroke="#0d9488"
+                      strokeWidth="1.5"
+                    >
+                      <title>{`${monthShort(dailyMonth)} ${p.d}: ${fmtMoney(p.v, c)}`}</title>
+                    </circle>
+                  ))}
+                </svg>
+              );
+            })()}
+            <div className="daily-days">
+              {daily.map((_, d) => (
+                <span key={d} className="daily-day">
+                  {d === 0 || (d + 1) % 5 === 0 || d === dimD - 1
+                    ? d + 1
+                    : ''}
+                </span>
+              ))}
+            </div>
+            <div className="daily-months">
+              {trend.map((t) => (
+                <button
+                  key={t.k}
+                  className={
+                    dailyMonth === t.k ? 'ct-btn active' : 'ct-btn'
+                  }
+                  onClick={() => setDailyMonth(t.k)}
+                >
+                  {monthShort(t.k)}
+                </button>
+              ))}
+            </div>
+          </div>
         ) : (
           <div className="trend-line-wrap">
             <svg viewBox="0 0 300 112" className="linechart">
+              {showTarget && (
+                <g>
+                  <polyline
+                    fill="none"
+                    stroke="#16a34a"
+                    strokeWidth="1.5"
+                    strokeDasharray="4 3"
+                    points={targetPts.map((p) => `${p.x},${p.y}`).join(' ')}
+                  />
+                  <text
+                    x={targetPts[targetPts.length - 1].x}
+                    y={Math.max(
+                      targetPts[targetPts.length - 1].y - 5,
+                      8
+                    )}
+                    textAnchor="middle"
+                    className="line-val"
+                  >
+                    Target {settings.savingsTargetPct}%
+                  </text>
+                </g>
+              )}
               {linePts.map((pts, si) => (
                 <g key={chartSeries[si].label}>
                   <polyline
@@ -597,14 +760,16 @@ export default function Dashboard() {
             </div>
           </div>
         )}
-        <div className="trend-legend">
-          {(view === 'all' ? SERIES : drill).map((l) => (
-            <span key={l.label}>
-              <span className="dot" style={{ background: l.color }} />
-              {l.label}
-            </span>
-          ))}
-        </div>
+        {chartType !== 'daily' && (
+          <div className="trend-legend">
+            {(view === 'all' ? SERIES : drill).map((l) => (
+              <span key={l.label}>
+                <span className="dot" style={{ background: l.color }} />
+                {l.label}
+              </span>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="card">
@@ -656,6 +821,18 @@ export default function Dashboard() {
           </ul>
         )}
       </div>
+
+      {yearOpen && (
+        <div className="yr-overlay">
+          <button
+            className="btn mini yr-close"
+            onClick={() => setYearOpen(false)}
+          >
+            ✕ Close
+          </button>
+          <Yearly />
+        </div>
+      )}
     </>
   );
 }

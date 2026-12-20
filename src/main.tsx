@@ -22,19 +22,33 @@ declare const __APP_VERSION__: string;
 if ('serviceWorker' in navigator) {
   // a new build took over an already-controlled page → offer a refresh
   const hadController = !!navigator.serviceWorker.controller;
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!hadController || document.getElementById('sw-update')) return;
+  const showUpdateBanner = () => {
+    if (document.getElementById('sw-update')) return;
     const el = document.createElement('div');
     el.id = 'sw-update';
     el.className = 'sw-banner';
     el.innerHTML =
-      '<span>New version ready — tap to refresh</span>';
-    el.addEventListener('click', () => location.reload());
+      '<span>New version ready</span><button class="sw-banner-btn">Refresh</button>';
+    el
+      .querySelector('button')!
+      .addEventListener('click', () => location.reload());
     document.body.appendChild(el);
+  };
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (hadController) showUpdateBanner();
   });
   // updateViaCache: 'none' → always fetch sw.js fresh, bypass HTTP cache
   navigator.serviceWorker
     .register('sw.js', { updateViaCache: 'none' })
+    .then((reg) => {
+      // poll for new builds: every return to foreground, plus hourly while
+      // the app stays open (installed PWAs can stay alive for days)
+      const check = () => reg.update().catch(() => {});
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') check();
+      });
+      setInterval(check, 60 * 60 * 1000);
+    })
     .catch(() => {});
 }
 
