@@ -389,7 +389,7 @@ export default function Dashboard() {
             {month.slice(0, 4)} ▾
           </button>
           <span className="muted sub-title">
-            {monthLabel(month)} overview
+            {monthShort(month)} overview
           </span>
         </span>
       </div>
