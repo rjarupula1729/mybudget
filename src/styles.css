@@ -11,6 +11,17 @@
   --info: #2563eb;
   --good: #16a34a;
   --radius: 14px;
+  --field-bg: #ffffff;
+  --soft-teal: #e6f4f2;
+  --soft-danger: #fee2e2;
+  --soft-danger-2: #fef2f2;
+  --soft-warn: #fffbeb;
+  --soft-warn-2: #fef3c7;
+  --soft-info: #eff6ff;
+  --soft-good: #f0fdf4;
+  --soft-good-2: #dcfce7;
+  --soft-purple: #f1e7fd;
+  --track: #e5e7eb;
 }
 
 * {
@@ -25,8 +36,8 @@ body {
 
 body {
   font-family:
-    -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue',
-    Arial, sans-serif;
+    system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+    'Helvetica Neue', Arial, sans-serif;
   font-size: 13px;
   line-height: 1.45;
   background: var(--bg);
@@ -44,6 +55,7 @@ body {
 
 .topbar {
   padding: 11px 13px;
+  padding-top: calc(11px + env(safe-area-inset-top));
   background: var(--teal);
   color: #fff;
   position: sticky;
@@ -129,7 +141,7 @@ body {
   text-align: left;
   border: none;
   border-left: 3px solid var(--line);
-  background: #fff;
+  background: var(--field-bg);
   padding: 7px 9px;
   border-radius: 6px;
   cursor: pointer;
@@ -138,17 +150,17 @@ body {
 
 .bell-item.bell-danger {
   border-left-color: var(--danger);
-  background: #fef2f2;
+  background: var(--soft-danger-2);
 }
 
 .bell-item.bell-warn {
   border-left-color: var(--warn);
-  background: #fffbeb;
+  background: var(--soft-warn);
 }
 
 .bell-item.bell-info {
   border-left-color: var(--info);
-  background: #eff6ff;
+  background: var(--soft-info);
 }
 
 main {
@@ -248,7 +260,7 @@ select {
   border: 1px solid var(--line);
   border-radius: 10px;
   width: 100%;
-  background: #fff;
+  background: var(--field-bg);
   color: var(--ink);
 }
 
@@ -297,12 +309,12 @@ select:focus {
 }
 
 .btn.secondary {
-  background: #e6f4f2;
+  background: var(--soft-teal);
   color: var(--teal-dark);
 }
 
 .btn.danger {
-  background: #fee2e2;
+  background: var(--soft-danger);
   color: var(--danger);
 }
 
@@ -374,7 +386,7 @@ select:focus {
   left: 50%;
   transform: translateX(-50%);
   z-index: 30;
-  background: #fff;
+  background: var(--card);
   border: 1px solid var(--line);
   border-radius: 14px;
   box-shadow: 0 10px 30px rgba(15, 23, 42, 0.15);
@@ -393,7 +405,7 @@ select:focus {
 
 .picker-head button {
   border: 1px solid var(--line);
-  background: #fff;
+  background: var(--field-bg);
   border-radius: 8px;
   padding: 3px 10px;
   font-size: 13px;
@@ -414,7 +426,7 @@ select:focus {
   padding: 9px 3px;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: #fff;
+  background: var(--field-bg);
   font: inherit;
   font-size: 11px;
   cursor: pointer;
@@ -463,7 +475,7 @@ select:focus {
   font-size: 10px;
   font-weight: 600;
   color: var(--teal-dark);
-  background: #e6f4f2;
+  background: var(--soft-teal);
   border-radius: 99px;
   padding: 2px 6px;
   align-self: flex-start;
@@ -471,7 +483,7 @@ select:focus {
 
 .chip-cc {
   color: #7c3aed;
-  background: #f1e7fd;
+  background: var(--soft-purple);
 }
 
 .sms-text {
@@ -481,7 +493,7 @@ select:focus {
   padding: 9px 10px;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: #fff;
+  background: var(--field-bg);
   resize: vertical;
   margin-bottom: 8px;
 }
@@ -503,7 +515,7 @@ select:focus {
 @keyframes dupe-flash {
   0%,
   70% {
-    background: #fee2e2;
+    background: var(--soft-danger);
   }
   100% {
     background: transparent;
@@ -519,7 +531,7 @@ select:focus {
   0%,
   60% {
     box-shadow: 0 0 0 2px var(--teal);
-    background: #e6f4f2;
+    background: var(--soft-teal);
   }
   100% {
     box-shadow: none;
@@ -557,7 +569,7 @@ select:focus {
 
 .progress {
   height: 6px;
-  background: #e5e7eb;
+  background: var(--track);
   border-radius: 99px;
   overflow: hidden;
 }
@@ -714,7 +726,7 @@ button.card.stat {
 .btn.mini {
   padding: 5px 10px;
   font-size: 11px;
-  background: #e6f4f2;
+  background: var(--soft-teal);
   color: var(--teal-dark);
 }
 
@@ -802,22 +814,22 @@ button.card.stat {
 
 .sug-danger {
   border-left-color: var(--danger);
-  background: #fef2f2;
+  background: var(--soft-danger-2);
 }
 
 .sug-warn {
   border-left-color: var(--warn);
-  background: #fffbeb;
+  background: var(--soft-warn);
 }
 
 .sug-info {
   border-left-color: var(--info);
-  background: #eff6ff;
+  background: var(--soft-info);
 }
 
 .sug-good {
   border-left-color: var(--good);
-  background: #f0fdf4;
+  background: var(--soft-good);
 }
 
 /* 6-month trend */
@@ -893,7 +905,7 @@ button.card.stat {
   font-size: 10px;
   font-weight: 600;
   border: 1px solid var(--line);
-  background: #fff;
+  background: var(--field-bg);
   color: var(--muted);
   border-radius: 8px;
   padding: 3px 9px;
@@ -987,7 +999,7 @@ button.card.stat {
 }
 
 .btn.mini:disabled {
-  background: #dcfce7;
+  background: var(--soft-good-2);
   color: var(--good);
   cursor: default;
 }
@@ -1011,7 +1023,7 @@ button.card.stat {
   font-size: 10px;
   font-weight: 600;
   color: var(--teal-dark);
-  background: #e6f4f2;
+  background: var(--soft-teal);
   border-radius: 99px;
   padding: 2px 7px;
   white-space: nowrap;
@@ -1019,14 +1031,14 @@ button.card.stat {
 
 .badge-warn {
   color: #92400e;
-  background: #fef3c7;
+  background: var(--soft-warn-2);
 }
 
 .bank-tag {
   font-size: 9px;
   font-weight: 600;
   color: var(--teal-dark);
-  background: #e6f4f2;
+  background: var(--soft-teal);
   border-radius: 99px;
   padding: 1px 6px;
   margin-left: 6px;
@@ -1036,7 +1048,7 @@ button.card.stat {
 
 .badge-paid {
   color: #166534;
-  background: #dcfce7;
+  background: var(--soft-good-2);
 }
 
 /* service-worker update banner */
@@ -1277,7 +1289,7 @@ details.collapse[open] > summary::after {
   top: calc(100% + 6px);
   right: 0;
   z-index: 30;
-  background: #fff;
+  background: var(--card);
   border: 1px solid var(--line);
   border-radius: 12px;
   box-shadow: 0 10px 30px rgb(15 23 42 / 0.15);
@@ -1329,7 +1341,7 @@ details.collapse[open] > summary::after {
 
 .pill {
   border: 1px solid var(--line);
-  background: #fff;
+  background: var(--field-bg);
   border-radius: 99px;
   padding: 5px 10px;
   font: inherit;
@@ -1353,7 +1365,7 @@ details.collapse[open] > summary::after {
   font-size: 10px;
   font-weight: 700;
   color: var(--danger);
-  background: #fee2e2;
+  background: var(--soft-danger);
   border-radius: 99px;
   padding: 1px 6px;
   text-transform: uppercase;
@@ -1366,7 +1378,7 @@ details.collapse[open] > summary::after {
   left: 0;
   right: 0;
   display: flex;
-  background: #fff;
+  background: var(--field-bg);
   border-top: 1px solid var(--line);
   padding-bottom: env(safe-area-inset-bottom);
   z-index: 10;
@@ -1387,4 +1399,95 @@ details.collapse[open] > summary::after {
   color: var(--teal);
   font-weight: 700;
   box-shadow: inset 0 2px 0 var(--teal);
+}
+
+/* dark theme — toggled via [data-theme] on <html> */
+[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #0b1220;
+  --card: #131c2e;
+  --ink: #e6eef8;
+  --muted: #8b99b0;
+  --line: #26334a;
+  --teal: #12a99b;
+  --teal-dark: #2dd4bf;
+  --field-bg: #1a2438;
+  --soft-teal: #163936;
+  --soft-danger: #3a2222;
+  --soft-danger-2: #332020;
+  --soft-warn: #3a2f15;
+  --soft-warn-2: #3d3115;
+  --soft-info: #16283f;
+  --soft-good: #142e1f;
+  --soft-good-2: #163523;
+  --soft-purple: #2a2140;
+  --track: #2a3852;
+}
+
+[data-theme='dark'] .badge-warn {
+  color: #fbbf24;
+}
+
+[data-theme='dark'] .chip-cc {
+  color: #c4b5fd;
+}
+
+[data-theme='dark'] .badge-paid {
+  color: #4ade80;
+}
+
+[data-theme='dark'] .picker,
+[data-theme='dark'] .cur-pop,
+[data-theme='dark'] .bell-panel,
+[data-theme='dark'] .yr-close {
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.5);
+}
+
+/* PIN lock screen */
+.lock-wrap {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+  padding: 20px;
+}
+
+.lock-card {
+  width: min(300px, 92vw);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: center;
+  padding: 22px;
+}
+
+.lock-card input {
+  text-align: center;
+  font-size: 20px;
+  letter-spacing: 8px;
+}
+
+.lock-title {
+  margin: 0;
+  font-size: 17px;
+}
+
+.lock-err {
+  animation: lock-shake 0.35s;
+  border-color: var(--danger);
+}
+
+@keyframes lock-shake {
+  25% {
+    transform: translateX(-6px);
+  }
+  50% {
+    transform: translateX(6px);
+  }
+  75% {
+    transform: translateX(-4px);
+  }
 }

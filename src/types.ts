@@ -56,6 +56,7 @@ export interface Settings {
   currency: string; // symbol shown before amounts, e.g. ₹ $
   savingsTargetPct: number; // e.g. 20
   budgets: Record<string, number>; // per-category monthly limits
+  theme?: 'system' | 'light' | 'dark';
 }
 
 export interface BudgetData {

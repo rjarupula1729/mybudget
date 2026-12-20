@@ -35,7 +35,7 @@ export function Donut({
         cy={cxy}
         r={r}
         fill="none"
-        stroke="#e5e7eb"
+        style={{ stroke: 'var(--track)' }}
         strokeWidth={stroke}
       />
       {total > 0 &&
@@ -87,7 +87,7 @@ export function Donut({
           textAnchor="middle"
           dominantBaseline="central"
           fontSize={size * 0.09}
-          fill="#64748b"
+          style={{ fill: 'var(--muted)' }}
         >
           {centerLabel}
         </text>

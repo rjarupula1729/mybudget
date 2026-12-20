@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { useBudget } from '../store';
 import {
   currentMonthKey,
@@ -22,15 +23,19 @@ export default function Yearly() {
   const year = cur.slice(0, 4);
   const curM = Number(cur.slice(5, 7));
 
-  const rows: Row[] = Array.from({ length: curM }, (_, i) => {
-    const k = `${year}-${String(i + 1).padStart(2, '0')}`;
-    const inc = incomeForMonth(k, incomes);
-    const sp = expenses
-      .filter((e) => monthKey(e.date) === k)
-      .reduce((a, e) => a + e.amount, 0);
-    const out = sp + emiForMonth(k, emis);
-    return { k, inc, out, sv: inc - out };
-  });
+  const rows: Row[] = useMemo(
+    () =>
+      Array.from({ length: curM }, (_, i) => {
+        const k = `${year}-${String(i + 1).padStart(2, '0')}`;
+        const inc = incomeForMonth(k, incomes);
+        const sp = expenses
+          .filter((e) => monthKey(e.date) === k)
+          .reduce((a, e) => a + e.amount, 0);
+        const out = sp + emiForMonth(k, emis);
+        return { k, inc, out, sv: inc - out };
+      }),
+    [expenses, incomes, emis, year, curM]
+  );
 
   const tot = rows.reduce(
     (a, r) => ({ inc: a.inc + r.inc, out: a.out + r.out, sv: a.sv + r.sv }),

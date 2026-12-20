@@ -6,6 +6,7 @@ import {
   type FormEvent,
 } from 'react';
 import { useBudget } from '../store';
+import { PIN_KEY, pinHash, pinIsSet } from './Lock';
 import {
   CATEGORIES,
   currentMonthKey,
@@ -36,6 +37,9 @@ export default function SettingsPage() {
 
   const [bCat, setBCat] = useState(CATEGORIES[0]);
   const [bAmt, setBAmt] = useState('');
+  const [pinSet, setPinSet] = useState(pinIsSet);
+  const [pinCur, setPinCur] = useState('');
+  const [pinNew, setPinNew] = useState('');
   const [installEvt, setInstallEvt] = useState<{
     prompt: () => Promise<void>;
   } | null>(null);
@@ -93,6 +97,31 @@ export default function SettingsPage() {
     setMsg(
       `Budgets set for ${acc.size} categories from your 3-month average (+10% buffer).`
     );
+  };
+
+  const savePin = async () => {
+    if (
+      pinSet &&
+      (await pinHash(pinCur)) !== localStorage.getItem(PIN_KEY)
+    ) {
+      setMsg('Current PIN is wrong.');
+      return;
+    }
+    if (pinNew) {
+      if (!/^\d{4,6}$/.test(pinNew)) {
+        setMsg('PIN must be 4–6 digits.');
+        return;
+      }
+      localStorage.setItem(PIN_KEY, await pinHash(pinNew));
+      setPinSet(true);
+      setMsg('PIN set — the app locks on next open.');
+    } else if (pinSet) {
+      localStorage.removeItem(PIN_KEY);
+      setPinSet(false);
+      setMsg('Lock removed.');
+    }
+    setPinCur('');
+    setPinNew('');
   };
 
   const download = () => {
@@ -182,6 +211,71 @@ export default function SettingsPage() {
           </p>
         </div>
       )}
+
+      <details className="card collapse" open>
+        <summary>
+          <h3>Appearance</h3>
+        </summary>
+        <div className="btn-row">
+          {(
+            [
+              ['system', 'System'],
+              ['light', 'Light'],
+              ['dark', 'Dark'],
+            ] as const
+          ).map(([t, label]) => (
+            <button
+              key={t}
+              className={`pill${(settings.theme ?? 'system') === t ? ' active' : ''}`}
+              onClick={() => setSettings({ ...settings, theme: t })}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </details>
+
+      <details className="card collapse" open>
+        <summary>
+          <h3>App lock</h3>
+        </summary>
+        <p className="muted small">
+          {pinSet
+            ? 'PIN required to open the app on this device.'
+            : 'Optional PIN gate — hides your numbers until unlocked.'}
+        </p>
+        <div className="form">
+          {pinSet && (
+            <input
+              type="password"
+              inputMode="numeric"
+              maxLength={6}
+              placeholder="Current PIN"
+              value={pinCur}
+              onChange={(e) =>
+                setPinCur(e.target.value.replace(/\D/g, ''))
+              }
+            />
+          )}
+          <input
+            type="password"
+            inputMode="numeric"
+            maxLength={6}
+            placeholder={
+              pinSet
+                ? 'New PIN (blank removes the lock)'
+                : 'New PIN (4–6 digits)'
+            }
+            value={pinNew}
+            onChange={(e) => setPinNew(e.target.value.replace(/\D/g, ''))}
+          />
+          <div className="btn-row">
+            <button className="btn" onClick={savePin}>
+              {pinSet ? 'Save' : 'Set lock'}
+            </button>
+          </div>
+        </div>
+      </details>
 
       <details className="card collapse" open>
         <summary>

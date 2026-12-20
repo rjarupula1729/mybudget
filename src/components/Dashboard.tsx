@@ -1,6 +1,6 @@
-import { useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useBudget } from '../store';
-import { buildSuggestions } from '../suggestions';
+import type { Suggestion } from '../suggestions';
 import {
   PALETTE,
   bankedSavings,
@@ -38,7 +38,7 @@ const VIEW_META: Record<View, { title: string; empty: string }> = {
   savings: { title: 'Savings split', empty: 'Nothing saved yet.' },
 };
 
-export default function Dashboard() {
+export default function Dashboard({ sugs }: { sugs: Suggestion[] }) {
   const {
     expenses,
     incomes,
@@ -59,8 +59,14 @@ export default function Dashboard() {
   const c = settings.currency;
   const month = currentMonthKey();
 
-  const monthExp = expenses.filter((e) => monthKey(e.date) === month);
-  const monthInc = incomes.filter((i) => monthKey(i.date) === month);
+  const monthExp = useMemo(
+    () => expenses.filter((e) => monthKey(e.date) === month),
+    [expenses, month]
+  );
+  const monthInc = useMemo(
+    () => incomes.filter((i) => monthKey(i.date) === month),
+    [incomes, month]
+  );
   const income = incomeForMonth(month, incomes);
   const spent = monthExp.reduce((a, e) => a + e.amount, 0);
   const activeEmis = emis.filter(
@@ -69,24 +75,35 @@ export default function Dashboard() {
   const emiTotal = activeEmis.reduce((a, e) => a + e.amount, 0);
   // only EMIs already debited (or marked paid) count against this month
   const emiDue = emiForMonth(month, emis);
-  const netLent =
-    lents
-      .filter((l) => monthKey(l.date) === month)
-      .reduce((a, l) => a + l.amount, 0) -
-    lents
-      .flatMap((l) => l.repaid)
-      .filter((r) => monthKey(r.date) === month)
-      .reduce((a, r) => a + r.amount, 0);
+  const netLent = useMemo(
+    () =>
+      lents
+        .filter((l) => !l.borrowed && monthKey(l.date) === month)
+        .reduce((a, l) => a + l.amount, 0) -
+      lents
+        .filter((l) => !l.borrowed)
+        .flatMap((l) => l.repaid)
+        .filter((r) => monthKey(r.date) === month)
+        .reduce((a, r) => a + r.amount, 0),
+    [lents, month]
+  );
   const estMonth = income - spent - emiDue - netLent;
   // banked savings: this month's leftover compounds with all prior months
-  const firstKey = [...expenses, ...incomes, ...emis, ...lents].reduce(
-    (min, x) => {
-      const k = monthKey(x.date);
-      return k < min ? k : min;
-    },
-    month
+  const firstKey = useMemo(
+    () =>
+      [...expenses, ...incomes, ...emis, ...lents].reduce(
+        (min, x) => {
+          const k = monthKey(x.date);
+          return k < min ? k : min;
+        },
+        month
+      ),
+    [expenses, incomes, emis, lents, month]
   );
-  const est = bankedSavings(expenses, incomes, emis, lents, month);
+  const est = useMemo(
+    () => bankedSavings(expenses, incomes, emis, lents, month),
+    [expenses, incomes, emis, lents, month]
+  );
   const rate = income > 0 ? (estMonth / income) * 100 : null;
   const momDelta = firstKey < month ? estMonth : null;
 
@@ -99,9 +116,12 @@ export default function Dashboard() {
         color: PALETTE[i % PALETTE.length],
       }));
 
-  const byCat = new Map<string, number>();
-  for (const e of monthExp)
-    byCat.set(e.category, (byCat.get(e.category) ?? 0) + e.amount);
+  const byCat = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const e of monthExp)
+      m.set(e.category, (m.get(e.category) ?? 0) + e.amount);
+    return m;
+  }, [monthExp]);
   const spentSlices = slice([...byCat.entries()]);
 
   const emiSlices = activeEmis
@@ -112,9 +132,12 @@ export default function Dashboard() {
       color: PALETTE[i % PALETTE.length],
     }));
 
-  const bySource = new Map<string, number>();
-  for (const i of monthInc)
-    bySource.set(i.source, (bySource.get(i.source) ?? 0) + i.amount);
+  const bySource = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const i of monthInc)
+      m.set(i.source, (m.get(i.source) ?? 0) + i.amount);
+    return m;
+  }, [monthInc]);
   const incomeSlices = monthInc.length
     ? slice([...bySource.entries()])
     : income > 0
@@ -140,7 +163,7 @@ export default function Dashboard() {
   const allSlices: Slice[] = [];
   if (spent > 0) allSlices.push({ label: 'Expenses', value: spent, color: '#0d9488' });
   if (emiDue > 0)
-    allSlices.push({ label: 'EMIs', value: emiDue, color: '#475569' });
+    allSlices.push({ label: 'EMIs', value: emiDue, color: '#64748b' });
   if (netLent > 0)
     allSlices.push({ label: 'Lent', value: netLent, color: '#d97706' });
   if (income > 0 && estMonth > 0)
@@ -167,65 +190,65 @@ export default function Dashboard() {
     hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
   const toggle = (v: View) => setView((prev) => (prev === v ? 'all' : v));
 
-  const sugs = buildSuggestions(
-    expenses,
-    incomes,
-    emis,
-    goals,
-    settings,
-    lents
-  );
-
   // 6-month trend — stacked: savings (top) + EMIs + spent (bottom)
-  const trend = Array.from({ length: 6 }, (_, i) =>
-    shiftMonth(month, i - 5)
-  ).map((k) => {
-    const sp = expenses
-      .filter((e) => monthKey(e.date) === k)
-      .reduce((a, e) => a + e.amount, 0);
-    const em = emiForMonth(k, emis);
-    const inc = incomeForMonth(k, incomes);
-    const lent =
-      lents
-        .filter((l) => monthKey(l.date) === k)
-        .reduce((a, l) => a + l.amount, 0) -
-      lents
-        .flatMap((l) => l.repaid)
-        .filter((r) => monthKey(r.date) === k)
-        .reduce((a, r) => a + r.amount, 0);
-    const sv = Math.max(inc - sp - em - lent, 0);
-    return {
-      k,
-      total: sp + em + sv,
-      inc,
-      // render order top → bottom
-      segs: [
-        { label: 'Savings', value: sv, color: '#16a34a' },
-        { label: 'EMIs', value: em, color: '#475569' },
-        { label: 'Expenses', value: sp, color: '#0d9488' },
-      ],
-    };
-  });
+  const trend = useMemo(
+    () =>
+      Array.from({ length: 6 }, (_, i) =>
+        shiftMonth(month, i - 5)
+      ).map((k) => {
+        const sp = expenses
+          .filter((e) => monthKey(e.date) === k)
+          .reduce((a, e) => a + e.amount, 0);
+        const em = emiForMonth(k, emis);
+        const inc = incomeForMonth(k, incomes);
+        const lent =
+          lents
+            .filter((l) => !l.borrowed && monthKey(l.date) === k)
+            .reduce((a, l) => a + l.amount, 0) -
+          lents
+            .filter((l) => !l.borrowed)
+            .flatMap((l) => l.repaid)
+            .filter((r) => monthKey(r.date) === k)
+            .reduce((a, r) => a + r.amount, 0);
+        const sv = Math.max(inc - sp - em - lent, 0);
+        return {
+          k,
+          total: sp + em + sv,
+          inc,
+          // render order top → bottom
+          segs: [
+            { label: 'Savings', value: sv, color: '#16a34a' },
+            { label: 'EMIs', value: em, color: '#64748b' },
+            { label: 'Expenses', value: sp, color: '#0d9488' },
+          ],
+        };
+      }),
+    [expenses, incomes, emis, lents, month]
+  );
   const tMax = Math.max(...trend.map((t) => t.total), 1);
 
   // daily view — per-day spend bars for the picked month
   const dimD = daysInMonth(dailyMonth);
   const todayD =
     dailyMonth === month ? new Date().getDate() : dimD + 1;
-  const daily = Array.from({ length: dimD }, (_, d) =>
-    expenses
-      .filter(
-        (e) =>
-          e.date ===
-          `${dailyMonth}-${String(d + 1).padStart(2, '0')}`
-      )
-      .reduce((a, e) => a + e.amount, 0)
+  const daily = useMemo(
+    () =>
+      Array.from({ length: dimD }, (_, d) =>
+        expenses
+          .filter(
+            (e) =>
+              e.date ===
+              `${dailyMonth}-${String(d + 1).padStart(2, '0')}`
+          )
+          .reduce((a, e) => a + e.amount, 0)
+      ),
+    [expenses, dailyMonth, dimD]
   );
   const dailyMax = Math.max(...daily, 1);
 
   const SERIES = [
     { label: 'Expenses', color: '#0d9488' },
-    { label: 'EMIs', color: '#475569' },
+    { label: 'EMIs', color: '#64748b' },
     { label: 'Savings', color: '#16a34a' },
     { label: 'Income', color: '#2563eb' },
   ];
@@ -237,7 +260,7 @@ export default function Dashboard() {
   };
   const SEL_COLOR: Record<string, string> = {
     spent: '#0d9488',
-    emis: '#475569',
+    emis: '#64748b',
     savings: '#16a34a',
     income: '#2563eb',
   };
@@ -645,7 +668,9 @@ export default function Dashboard() {
                       cx={p.x}
                       cy={p.y}
                       r="2.4"
-                      fill={p.d > todayD ? '#e5e7eb' : '#fff'}
+                      style={{
+                        fill: p.d > todayD ? 'var(--track)' : 'var(--card)',
+                      }}
                       stroke="#0d9488"
                       strokeWidth="1.5"
                     >
@@ -706,7 +731,7 @@ export default function Dashboard() {
                         cx={p.x}
                         cy={p.y}
                         r="3.5"
-                        fill="#fff"
+                        style={{ fill: 'var(--card)' }}
                         stroke={chartSeries[si].color}
                         strokeWidth="2"
                       >

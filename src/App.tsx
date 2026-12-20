@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useBudget } from './store';
 import { buildSuggestions } from './suggestions';
 import Dashboard from './components/Dashboard';
@@ -7,6 +7,7 @@ import Expenses from './components/Expenses';
 import Income from './components/Income';
 import Goals from './components/Goals';
 import MonthReview from './components/MonthReview';
+import Lock, { pinIsSet } from './components/Lock';
 import SettingsPage from './components/SettingsPage';
 
 const TABS = [
@@ -53,29 +54,52 @@ export default function App() {
   const [bellOpen, setBellOpen] = useState(false);
   const [revOpen, setRevOpen] = useState(false);
   const [emiSect, setEmiSect] = useState<EmiSect>('emi');
+  const [locked, setLocked] = useState(pinIsSet);
   const { expenses, incomes, emis, goals, lents, settings } = useBudget();
 
+  // theme: system | light | dark — applied to <html>, follows OS in system mode
+  useEffect(() => {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const apply = () => {
+      const t = settings.theme ?? 'system';
+      const dark = t === 'dark' || (t === 'system' && mq.matches);
+      document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+      document
+        .querySelector('meta[name="theme-color"]')
+        ?.setAttribute('content', dark ? '#0b1220' : '#0d9488');
+    };
+    apply();
+    mq.addEventListener('change', apply);
+    return () => mq.removeEventListener('change', apply);
+  }, [settings.theme]);
+
+  // one suggestion pass feeds both the bell and the dashboard list
+  const allSugs = useMemo(
+    () =>
+      buildSuggestions(expenses, incomes, emis, goals, settings, lents),
+    [expenses, incomes, emis, goals, lents, settings]
+  );
+
   // bell shows only actionable alerts (warn/danger); tap → source page
-  const alerts: Alert[] = buildSuggestions(
-    expenses,
-    incomes,
-    emis,
-    goals,
-    settings,
-    lents
-  )
-    .filter(
-      (s): s is typeof s & { level: Alert['level'] } =>
-        s.level === 'danger' || s.level === 'warn'
-    )
-    .map((s) => ({
-      level: s.level,
-      text: s.text,
-      tab: s.tab ?? 'dashboard',
-      targetId: s.targetId,
-      sect: s.sect,
-    }))
-    .sort((a, b) => LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level]);
+  const alerts: Alert[] = useMemo(
+    () =>
+      allSugs
+        .filter(
+          (s): s is typeof s & { level: Alert['level'] } =>
+            s.level === 'danger' || s.level === 'warn'
+        )
+        .map((s) => ({
+          level: s.level,
+          text: s.text,
+          tab: s.tab ?? 'dashboard',
+          targetId: s.targetId,
+          sect: s.sect,
+        }))
+        .sort((a, b) => LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level]),
+    [allSugs]
+  );
+
+  if (locked) return <Lock onUnlock={() => setLocked(false)} />;
 
   return (
     <div className="app">
@@ -178,7 +202,7 @@ export default function App() {
         </>
       )}
       <main>
-        {tab === 'dashboard' && <Dashboard />}
+        {tab === 'dashboard' && <Dashboard sugs={allSugs} />}
         {tab === 'income' && <Income />}
         {tab === 'expenses' && (
           <Expenses sharedSms={init.shared} quickAdd={init.quick} />
