@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { fmtMoney, shareWhatsApp, todayISO, waCard } from '../utils';
+import { fmtMoney, todayISO, waCard } from '../utils';
+import { shareDueImage } from '../shareCard';
 
 interface Props {
   principal: number; // default base — the outstanding amount
@@ -54,20 +55,40 @@ export default function InterestCalc({
 
   const shareMsg = () => {
     if (!res || !shareTitle) return;
-    shareWhatsApp(
-      waCard(
-        shareTitle,
-        [
-          ...(shareRows ?? []),
-          [' Rate', `${r}% ${mode === 'si' ? 'simple' : 'compound'}`],
-          [' Calc till', payDate],
-          [' Interest', fmtMoney(res.i, c)],
-        ],
-        [' TOTAL TO PAY', fmtMoney(p + res.i, c)],
-        borrowed
-          ? "I'll settle this soon."
-          : 'Please settle when you can.'
-      )
+    const withInterest = res.i > 0;
+    const monthly = r / 12;
+    const monthlyStr = Number.isInteger(monthly)
+      ? `${monthly}`
+      : monthly.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
+    const rows: [string, string][] = [
+      ...(shareRows ?? []),
+      ...(withInterest
+        ? ([['Rate', `₹${monthlyStr} / ₹100 / month`]] as [
+            string,
+            string,
+          ][])
+        : []),
+      ['Calc till', payDate],
+      ...(withInterest
+        ? ([['Interest', fmtMoney(res.i, c)]] as [string, string][])
+        : []),
+    ];
+    const total: [string, string] = [
+      'TOTAL TO PAY',
+      fmtMoney(p + res.i, c),
+    ];
+    const note = borrowed
+      ? "I'll settle this soon."
+      : 'Please settle when you can.';
+    shareDueImage(
+      {
+        title: shareTitle,
+        rows,
+        total,
+        note,
+        fileName: 'due-statement.png',
+      },
+      waCard(shareTitle, rows, total, note)
     );
   };
 

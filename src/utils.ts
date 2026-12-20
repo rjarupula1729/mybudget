@@ -189,35 +189,41 @@ export function shiftMonth(key: string, delta: number): string {
 export const shareWhatsApp = (text: string) =>
   window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
 
-/** Bordered 'receipt card' for WhatsApp — the triple-backtick block
-    renders monospace on phones so the box stays aligned. */
+/** Visiting-card style message for WhatsApp — the triple-backtick
+    block renders monospace on phones so the box stays aligned.
+    Title splits on '—': first part is the heading, second is set
+    off on its own line like a name on a business card. */
 export function waCard(
   title: string,
   rows: [string, string][],
   total: [string, string],
   note: string
 ): string {
-  const W = 26; // inner width — fits phone screens without wrapping
-  const bar = (l: string, v: string) =>
-    `│${l.slice(0, W - v.length).padEnd(W - v.length)}${v}│`;
-  const centered = (s: string) => {
+  const W = 24; // usable inner width — fits phone screens
+  const pad = (s: string, n: number) =>
+    s.length > n ? s.slice(0, n) : s + ' '.repeat(n - s.length);
+  const cpad = (s: string) => {
     const t = s.slice(0, W);
     const p = W - t.length;
-    const left = Math.floor(p / 2);
-    return `│${' '.repeat(left)}${t}${' '.repeat(p - left)}│`;
+    return ' '.repeat(Math.floor(p / 2)) + t + ' '.repeat(p - Math.floor(p / 2));
   };
-  const line = '─'.repeat(W);
+  const centered = (s: string) => `║ ${cpad(s)} ║`;
+  const row = (l: string, v: string) => `║ ${pad(l, W - v.length)}${v} ║`;
+  const line = '═'.repeat(W + 2);
+  const [head, sub] = title.split('—').map((s) => s.trim());
   return [
     '```',
-    `┌${line}┐`,
-    centered(title),
-    `├${line}┤`,
-    ...rows.map(([l, v]) => bar(l, v)),
-    `├${line}┤`,
-    bar(total[0], total[1]),
-    `└${line}┘`,
+    `╔${line}╗`,
+    centered(head),
+    ...(sub ? [centered(`· ${sub} ·`)] : []),
+    `╠${line}╣`,
+    ...rows.map(([l, v]) => row(l.trim(), v)),
+    `╠${line}╣`,
+    centered(`${total[0].trim()} ${total[1]}`),
+    `╚${line}╝`,
     '```',
     note,
+    '— sent via My Budget',
   ].join('\n');
 }
 
