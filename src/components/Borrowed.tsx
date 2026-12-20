@@ -26,6 +26,7 @@ export default function Borrowed() {
   const [repayFor, setRepayFor] = useState<string | null>(null);
   const [repayAmt, setRepayAmt] = useState('');
   const [calcFor, setCalcFor] = useState<string | null>(null);
+  const [addOpen, setAddOpen] = useState(true);
 
   const owed = lents.filter((l) => l.borrowed);
   const active = owed.filter((l) => outstanding(l) > 0);
@@ -46,6 +47,7 @@ export default function Borrowed() {
     setPerson('');
     setAmount('');
     setDate(todayISO());
+    setAddOpen(false);
   };
 
   const submitRepay = (l: Lent) => {
@@ -70,8 +72,14 @@ export default function Borrowed() {
         </div>
       </div>
 
-      <div className="card">
-        <h3>Money you owe</h3>
+      <details
+        className="card collapse"
+        open={addOpen}
+        onToggle={(e) => setAddOpen(e.currentTarget.open)}
+      >
+        <summary>
+          <h3>Money you owe</h3>
+        </summary>
         <p className="muted small">
           Money you took from someone — track it and repay. Not counted in
           expenses or income.
@@ -108,7 +116,7 @@ export default function Borrowed() {
             </button>
           </div>
         </form>
-      </div>
+      </details>
 
       {active.length === 0 && (
         <p className="muted center">Nothing owed right now.</p>

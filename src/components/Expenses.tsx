@@ -42,6 +42,7 @@ export default function Expenses({
   const [note, setNote] = useState('');
   const [repeat, setRepeat] = useState(false);
   const [search, setSearch] = useState('');
+  const [addOpen, setAddOpen] = useState(true);
   const [smsText, setSmsText] = useState(sharedSms ?? '');
   const [smsOpen, setSmsOpen] = useState(!!sharedSms);
   const [parsed, setParsed] = useState<
@@ -89,9 +90,11 @@ export default function Expenses({
     setCategory(CATEGORIES[0]);
     setCustomCat('');
     setRepeat(false);
+    setAddOpen(false);
   };
 
   const startEdit = (e: Expense) => {
+    setAddOpen(true);
     setEditingId(e.id);
     setAmount(String(e.amount));
     setDate(e.date);
@@ -196,8 +199,14 @@ export default function Expenses({
         onChange={setMonth}
       />
 
-      <div className="card">
-        <h3>{editingId ? 'Edit expense' : 'Add expense'}</h3>
+      <details
+        className="card collapse"
+        open={addOpen}
+        onToggle={(e) => setAddOpen(e.currentTarget.open)}
+      >
+        <summary>
+          <h3>{editingId ? 'Edit expense' : 'Add expense'}</h3>
+        </summary>
         <form className="form" onSubmit={submit}>
           <div className="form-row">
             <input
@@ -268,7 +277,7 @@ export default function Expenses({
             )}
           </div>
         </form>
-      </div>
+      </details>
 
       <details
         className="card collapse"

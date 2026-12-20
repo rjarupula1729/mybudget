@@ -30,6 +30,7 @@ export default function Income() {
   const [source, setSource] = useState(INCOME_SOURCES[0]);
   const [customSrc, setCustomSrc] = useState('');
   const [repeat, setRepeat] = useState(false);
+  const [addOpen, setAddOpen] = useState(true);
 
   const extraSrcs = [
     ...new Set(incomes.map((i) => i.source)),
@@ -47,9 +48,11 @@ export default function Income() {
     setSource(INCOME_SOURCES[0]);
     setCustomSrc('');
     setRepeat(false);
+    setAddOpen(false);
   };
 
   const startEdit = (i: IncomeEntry) => {
+    setAddOpen(true);
     setEditingId(i.id);
     setAmount(String(i.amount));
     setDate(i.date);
@@ -94,8 +97,14 @@ export default function Income() {
         onChange={setMonth}
       />
 
-      <div className="card">
-        <h3>{editingId ? 'Edit income' : 'Add income'}</h3>
+      <details
+        className="card collapse"
+        open={addOpen}
+        onToggle={(e) => setAddOpen(e.currentTarget.open)}
+      >
+        <summary>
+          <h3>{editingId ? 'Edit income' : 'Add income'}</h3>
+        </summary>
         <form className="form" onSubmit={submit}>
           <div className="form-row">
             <input
@@ -153,7 +162,7 @@ export default function Income() {
             )}
           </div>
         </form>
-      </div>
+      </details>
 
       <div className="card">
         <h3>

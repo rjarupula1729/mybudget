@@ -174,6 +174,63 @@ export function buildSuggestions(
           text: `EMI burden is ${burden.toFixed(0)}% of income — above the recommended 40% limit.`,
         });
     }
+
+    // money-management plan — where to cut, and how income splits
+    // into needs / wants / savings (50·30·20 guideline)
+    const ESSENTIAL = new Set([
+      'Rent / Housing',
+      'Current / Electricity Bill',
+      'Groceries',
+      'Petrol / Fuel',
+      'Transport',
+      'Utilities',
+      'Health',
+      'Education',
+    ]);
+    const disc = [...curCats.entries()]
+      .filter(([cat]) => !ESSENTIAL.has(cat))
+      .sort((a, b) => b[1] - a[1]);
+    const needsTotal =
+      emiDue +
+      [...curCats.entries()]
+        .filter(([cat]) => ESSENTIAL.has(cat))
+        .reduce((a, [, v]) => a + v, 0);
+
+    // amount to cut: get under income if overspent, else reach target
+    const need =
+      saved < 0
+        ? -saved
+        : outflow - (income * (100 - settings.savingsTargetPct)) / 100;
+    if (need > 0 && disc.length) {
+      const discTotal = disc.reduce((a, [, v]) => a + v, 0);
+      const [d1, d2] = disc;
+      const cut1 = Math.round((Math.min(need, discTotal) * d1[1]) / discTotal);
+      const levers = d2
+        ? `${d1[0]} −${fmtMoney(cut1, c)} + ${d2[0]} −${fmtMoney(Math.min(need, discTotal) - cut1, c)}`
+        : `${d1[0]} −${fmtMoney(Math.min(need, discTotal), c)}`;
+      s.push({
+        level: saved < 0 ? 'danger' : 'info',
+        tab: 'expenses',
+        text:
+          saved < 0
+            ? `Plan to get under income — cut ~${fmtMoney(need, c)}: ${levers}.`
+            : `Plan to reach ${settings.savingsTargetPct}% savings — cut ~${fmtMoney(need, c)}: ${levers}.`,
+      });
+    }
+
+    const needsPct = Math.round((needsTotal / income) * 100);
+    if (needsTotal > income * 0.55)
+      s.push({
+        level: 'warn',
+        tab: 'dashboard',
+        text: `Needs + EMIs take ${needsPct}% of income (${fmtMoney(needsTotal, c)}) — above the ~50% guideline. Lowering rent/EMI load or growing income frees the most.`,
+      });
+    else if (needsTotal > 0)
+      s.push({
+        level: 'info',
+        tab: 'dashboard',
+        text: `Income split: needs + EMIs ${needsPct}% (${fmtMoney(needsTotal, c)}) of ${fmtMoney(income, c)} — rest is wants + savings. Healthy line is ~50%.`,
+      });
   }
 
   // spending pace projection

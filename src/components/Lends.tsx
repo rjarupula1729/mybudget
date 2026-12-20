@@ -28,6 +28,7 @@ export default function Lends() {
   const [repayFor, setRepayFor] = useState<string | null>(null);
   const [repayAmt, setRepayAmt] = useState('');
   const [calcFor, setCalcFor] = useState<string | null>(null);
+  const [addOpen, setAddOpen] = useState(true);
 
   const lentOut = lents.filter((l) => !l.borrowed);
   const active = lentOut.filter((l) => outstanding(l) > 0);
@@ -44,7 +45,9 @@ export default function Lends() {
     addLent({ person: person.trim(), amount: amt, date, note: note.trim() });
     setPerson('');
     setAmount('');
+    setDate(todayISO());
     setNote('');
+    setAddOpen(false);
   };
 
   const submitRepay = (l: Lent) => {
@@ -76,8 +79,14 @@ export default function Lends() {
         </div>
       </div>
 
-      <div className="card">
-        <h3>Lend money</h3>
+      <details
+        className="card collapse"
+        open={addOpen}
+        onToggle={(e) => setAddOpen(e.currentTarget.open)}
+      >
+        <summary>
+          <h3>Lend money</h3>
+        </summary>
         <form className="form" onSubmit={submit}>
           <input
             type="text"
@@ -116,7 +125,7 @@ export default function Lends() {
             </button>
           </div>
         </form>
-      </div>
+      </details>
 
       {lentOut.length === 0 && (
         <p className="muted center">Nothing lent to anyone yet.</p>

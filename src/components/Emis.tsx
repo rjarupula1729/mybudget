@@ -42,6 +42,7 @@ export default function Emis({
   const [date, setDate] = useState(todayISO());
   const [endDate, setEndDate] = useState('');
   const [logExpense, setLogExpense] = useState(false);
+  const [addOpen, setAddOpen] = useState(true);
 
   const curM = currentMonthKey();
   const todayDay = Number(todayISO().slice(8, 10));
@@ -61,9 +62,11 @@ export default function Emis({
     setAmount('');
     setDate(todayISO());
     setEndDate('');
+    setAddOpen(false);
   };
 
   const startEdit = (e: Emi) => {
+    setAddOpen(true);
     setEditingId(e.id);
     setName(e.name);
     setAmount(String(e.amount));
@@ -140,8 +143,14 @@ export default function Emis({
         </div>
       </div>
 
-      <div className="card">
-        <h3>{editingId ? 'Edit EMI' : 'Add EMI'}</h3>
+      <details
+        className="card collapse"
+        open={addOpen}
+        onToggle={(e) => setAddOpen(e.currentTarget.open)}
+      >
+        <summary>
+          <h3>{editingId ? 'Edit EMI' : 'Add EMI'}</h3>
+        </summary>
         <form className="form" onSubmit={submit}>
           <input
             type="text"
@@ -207,7 +216,7 @@ export default function Emis({
             )}
           </div>
         </form>
-      </div>
+      </details>
 
       {active.length === 0 && finished.length === 0 && (
         <p className="muted center">No EMIs added yet.</p>
