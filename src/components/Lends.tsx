@@ -5,7 +5,12 @@ import { fmtMoney, todayISO } from '../utils';
 import InterestCalc from './Interest';
 
 const DAY = 86_400_000;
-const REMIND_EVERY = 15;
+const REMIND_FRIENDLY = 15; // no interest — short-term hand loan
+const REMIND_INTEREST = 180; // interest lend — half-yearly
+
+function remindEvery(l: Lent): number {
+  return (l.rate ?? 0) > 0 ? REMIND_INTEREST : REMIND_FRIENDLY;
+}
 
 function daysSince(iso: string): number {
   return Math.max(
@@ -25,6 +30,7 @@ export default function Lends() {
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState(todayISO());
   const [note, setNote] = useState('');
+  const [rate, setRate] = useState('');
   const [repayFor, setRepayFor] = useState<string | null>(null);
   const [repayAmt, setRepayAmt] = useState('');
   const [calcFor, setCalcFor] = useState<string | null>(null);
@@ -35,18 +41,26 @@ export default function Lends() {
   const settled = lentOut.filter((l) => outstanding(l) <= 0);
   const totalOut = active.reduce((a, l) => a + outstanding(l), 0);
   const dueFollowUp = active.filter(
-    (l) => daysSince(l.date) >= REMIND_EVERY
+    (l) => daysSince(l.date) >= remindEvery(l)
   ).length;
 
   const submit = (ev: FormEvent) => {
     ev.preventDefault();
     const amt = parseFloat(amount);
+    const r = parseFloat(rate);
     if (!person.trim() || !amt || amt <= 0 || !date) return;
-    addLent({ person: person.trim(), amount: amt, date, note: note.trim() });
+    addLent({
+      person: person.trim(),
+      amount: amt,
+      date,
+      note: note.trim(),
+      rate: !isNaN(r) && r > 0 ? r : undefined,
+    });
     setPerson('');
     setAmount('');
     setDate(todayISO());
     setNote('');
+    setRate('');
     setAddOpen(false);
   };
 
@@ -74,7 +88,9 @@ export default function Lends() {
           <span className="stat-label">Follow-ups due</span>
           <span className="stat-value">
             {dueFollowUp}
-            <small className="stat-sub">every {REMIND_EVERY} days</small>
+            <small className="stat-sub">
+              {REMIND_FRIENDLY}d friendly · 6mo interest
+            </small>
           </span>
         </div>
       </div>
@@ -113,12 +129,24 @@ export default function Lends() {
               required
             />
           </div>
-          <input
-            type="text"
-            placeholder="Note (optional)"
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-          />
+          <div className="form-row">
+            <input
+              type="text"
+              placeholder="Note (optional)"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+            />
+            <input
+              type="number"
+              inputMode="decimal"
+              min="0"
+              step="0.1"
+              placeholder="Interest %/yr (optional)"
+              value={rate}
+              onChange={(e) => setRate(e.target.value)}
+              aria-label="Interest rate per year"
+            />
+          </div>
           <div className="btn-row">
             <button className="btn mini" type="submit">
               Add lent
@@ -133,9 +161,10 @@ export default function Lends() {
 
       {active.map((l) => {
         const days = daysSince(l.date);
-        const cycle = Math.floor(days / REMIND_EVERY);
+        const every = remindEvery(l);
+        const cycle = Math.floor(days / every);
         const due = cycle >= 1;
-        const nextIn = REMIND_EVERY - (days % REMIND_EVERY);
+        const nextIn = every - (days % every);
         return (
           <div className="card" key={l.id} id={`lent-${l.id}`}>
             <div className="emi-head">
@@ -143,6 +172,9 @@ export default function Lends() {
                 <strong>{l.person}</strong>
                 <div className="muted">
                   {fmtMoney(outstanding(l), c)} pending · lent {l.date}
+                  {(l.rate ?? 0) > 0
+                    ? ` · @${l.rate}%/yr`
+                    : ' · friendly'}
                   {l.note ? ` · ${l.note}` : ''}
                 </div>
               </div>
@@ -150,7 +182,11 @@ export default function Lends() {
                 <span className={`badge ${due ? 'badge-warn' : ''}`}>
                   {due
                     ? `follow-up #${cycle} due`
-                    : `day ${days} · next in ${nextIn}d`}
+                    : every === REMIND_INTEREST
+                      ? `mo ${Math.floor(days / 30)} · next in ~${Math.ceil(
+                          nextIn / 30
+                        )}mo`
+                      : `day ${days} · next in ${nextIn}d`}
                 </span>
                 <button
                   className="btn icon"
@@ -215,6 +251,7 @@ export default function Lends() {
                 principal={outstanding(l)}
                 since={l.date}
                 currency={c}
+                defaultRate={l.rate}
                 shareTitle={`LENT DUE — ${l.person.toUpperCase()}`}
                 shareRows={[
                   [' Principal', fmtMoney(l.amount, c)],

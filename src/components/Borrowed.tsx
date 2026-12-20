@@ -5,7 +5,12 @@ import { fmtMoney, todayISO } from '../utils';
 import InterestCalc from './Interest';
 
 const DAY = 86_400_000;
-const REMIND_EVERY = 15;
+const REMIND_FRIENDLY = 15; // no interest — short-term hand loan
+const REMIND_INTEREST = 180; // interest borrow — half-yearly
+
+function remindEvery(l: Lent): number {
+  return (l.rate ?? 0) > 0 ? REMIND_INTEREST : REMIND_FRIENDLY;
+}
 
 const outstanding = (l: Lent) =>
   l.amount - l.repaid.reduce((a, r) => a + r.amount, 0);
@@ -23,6 +28,7 @@ export default function Borrowed() {
   const [person, setPerson] = useState('');
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState(todayISO());
+  const [rate, setRate] = useState('');
   const [repayFor, setRepayFor] = useState<string | null>(null);
   const [repayAmt, setRepayAmt] = useState('');
   const [calcFor, setCalcFor] = useState<string | null>(null);
@@ -36,6 +42,7 @@ export default function Borrowed() {
   const submit = (ev: FormEvent) => {
     ev.preventDefault();
     const amt = parseFloat(amount);
+    const r = parseFloat(rate);
     if (!person.trim() || !amt || amt <= 0 || !date) return;
     addLent({
       person: person.trim(),
@@ -43,10 +50,12 @@ export default function Borrowed() {
       date,
       note: '',
       borrowed: true,
+      rate: !isNaN(r) && r > 0 ? r : undefined,
     });
     setPerson('');
     setAmount('');
     setDate(todayISO());
+    setRate('');
     setAddOpen(false);
   };
 
@@ -110,6 +119,16 @@ export default function Borrowed() {
               required
             />
           </div>
+          <input
+            type="number"
+            inputMode="decimal"
+            min="0"
+            step="0.1"
+            placeholder="Interest %/yr (optional)"
+            value={rate}
+            onChange={(e) => setRate(e.target.value)}
+            aria-label="Interest rate per year"
+          />
           <div className="btn-row">
             <button className="btn mini" type="submit">
               Add borrowed
@@ -124,7 +143,10 @@ export default function Borrowed() {
 
       {active.map((l) => {
         const days = daysSince(l.date);
-        const overdue = days >= REMIND_EVERY;
+        const every = remindEvery(l);
+        const cycle = Math.floor(days / every);
+        const due = cycle >= 1;
+        const nextIn = every - (days % every);
         return (
           <div className="card" key={l.id} id={`lent-${l.id}`}>
             <div className="emi-head">
@@ -132,11 +154,20 @@ export default function Borrowed() {
                 <strong>{l.person}</strong>
                 <div className="muted">
                   {fmtMoney(outstanding(l), c)} owed · taken {l.date}
+                  {(l.rate ?? 0) > 0
+                    ? ` · @${l.rate}%/yr`
+                    : ' · friendly'}
                 </div>
               </div>
               <div className="emi-right">
-                <span className={`badge${overdue ? ' badge-warn' : ''}`}>
-                  {overdue ? `${days}d overdue` : `${days}d ago`}
+                <span className={`badge${due ? ' badge-warn' : ''}`}>
+                  {due
+                    ? `follow-up #${cycle} due`
+                    : every === REMIND_INTEREST
+                      ? `mo ${Math.floor(days / 30)} · next in ~${Math.ceil(
+                          nextIn / 30
+                        )}mo`
+                      : `day ${days} · next in ${nextIn}d`}
                 </span>
                 <button
                   className="btn icon"
@@ -201,6 +232,7 @@ export default function Borrowed() {
                 principal={outstanding(l)}
                 since={l.date}
                 currency={c}
+                defaultRate={l.rate}
                 shareTitle={`DUE TO — ${l.person.toUpperCase()}`}
                 shareRows={[
                   [' Principal', fmtMoney(l.amount, c)],

@@ -6,6 +6,7 @@ interface Props {
   principal: number; // default base — the outstanding amount
   since: string; // ISO date — the lent/borrowed date
   currency: string;
+  defaultRate?: number; // prefills the %/yr field when the lent has a rate
   shareTitle?: string; // card title — enables the Share button
   shareRows?: [string, string][]; // statement rows before interest
   borrowed?: boolean; // flips the closing line to "I'll settle…"
@@ -25,12 +26,15 @@ export default function InterestCalc({
   principal,
   since,
   currency: c,
+  defaultRate,
   shareTitle,
   shareRows,
   borrowed,
 }: Props) {
   const [amt, setAmt] = useState(String(principal));
-  const [rate, setRate] = useState('');
+  const [rate, setRate] = useState(
+    defaultRate ? String(defaultRate) : ''
+  );
   const [payDate, setPayDate] = useState(todayISO());
   const [mode, setMode] = useState<'si' | 'ci' | null>(null);
 

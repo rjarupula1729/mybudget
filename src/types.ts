@@ -50,6 +50,7 @@ export interface Lent {
   note: string;
   repaid: { date: string; amount: number }[]; // partial repayments
   borrowed?: boolean; // true = money you took from person (you owe them)
+  rate?: number; // annual interest % — set = lend-by-interest (6mo follow-ups), unset = friendly loan (15d)
 }
 
 export interface Settings {
