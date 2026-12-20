@@ -212,6 +212,11 @@ main {
   gap: 8px;
 }
 
+/* year overview — force 3-up row even on narrow screens */
+.stats-3 {
+  grid-template-columns: repeat(3, 1fr);
+}
+
 .stat {
   display: flex;
   flex-direction: column;
@@ -667,6 +672,11 @@ button.card.stat {
 
 .yr-out {
   color: #0d9488;
+}
+
+.yr-mom {
+  font-size: 10px;
+  font-weight: 500;
 }
 
 .yr-dim {

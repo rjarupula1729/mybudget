@@ -1,6 +1,7 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useBudget } from '../store';
 import {
+  bankedSavings,
   currentMonthKey,
   emiForMonth,
   fmtCompact,
@@ -17,30 +18,86 @@ interface Row {
 }
 
 export default function Yearly() {
-  const { expenses, incomes, emis, settings } = useBudget();
+  const { expenses, incomes, emis, lents, settings } = useBudget();
   const c = settings.currency;
   const cur = currentMonthKey();
-  const year = cur.slice(0, 4);
+  const curYear = cur.slice(0, 4);
   const curM = Number(cur.slice(5, 7));
+  const [selYear, setSelYear] = useState(curYear);
 
-  const rows: Row[] = useMemo(
-    () =>
-      Array.from({ length: curM }, (_, i) => {
-        const k = `${year}-${String(i + 1).padStart(2, '0')}`;
-        const inc = incomeForMonth(k, incomes);
-        const sp = expenses
-          .filter((e) => monthKey(e.date) === k)
-          .reduce((a, e) => a + e.amount, 0);
-        const out = sp + emiForMonth(k, emis);
-        return { k, inc, out, sv: inc - out };
-      }),
-    [expenses, incomes, emis, year, curM]
+  const years = useMemo(() => {
+    const ys = new Set<string>([curYear]);
+    for (const x of [...expenses, ...incomes, ...emis, ...lents])
+      ys.add(x.date.slice(0, 4));
+    return [...ys].sort().reverse();
+  }, [expenses, incomes, emis, lents, curYear]);
+
+  const isCur = selYear === curYear;
+  const nMonths = isCur ? curM : 12;
+
+  const monthRows = (yy: string, n: number): Row[] =>
+    Array.from({ length: n }, (_, i) => {
+      const k = `${yy}-${String(i + 1).padStart(2, '0')}`;
+      const inc = incomeForMonth(k, incomes);
+      const sp = expenses
+        .filter((e) => monthKey(e.date) === k)
+        .reduce((a, e) => a + e.amount, 0);
+      const out = sp + emiForMonth(k, emis);
+      // lent/repaid flows count in their entry month — same rule as
+      // the home "Left this month" figure
+      const lent =
+        lents
+          .filter((l) => !l.borrowed && monthKey(l.date) === k)
+          .reduce((a, l) => a + l.amount, 0) -
+        lents
+          .filter((l) => !l.borrowed)
+          .flatMap((l) => l.repaid)
+          .filter((r) => monthKey(r.date) === k)
+          .reduce((a, r) => a + r.amount, 0);
+      return { k, inc, out, sv: inc - out - lent };
+    });
+
+  const rows = useMemo(
+    () => monthRows(selYear, nMonths),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [expenses, incomes, emis, lents, selYear, nMonths]
+  );
+  const prevRows = useMemo(
+    () => monthRows(String(Number(selYear) - 1), 12),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [expenses, incomes, emis, lents, selYear]
+  );
+
+  // all-time cumulative savings — every month incl. prior years
+  const banked = useMemo(
+    () => bankedSavings(expenses, incomes, emis, lents, cur),
+    [expenses, incomes, emis, lents, cur]
   );
 
   const tot = rows.reduce(
     (a, r) => ({ inc: a.inc + r.inc, out: a.out + r.out, sv: a.sv + r.sv }),
     { inc: 0, out: 0, sv: 0 }
   );
+  const prevTot = prevRows.reduce(
+    (a, r) => ({ inc: a.inc + r.inc, out: a.out + r.out, sv: a.sv + r.sv }),
+    { inc: 0, out: 0, sv: 0 }
+  );
+  const prevYear = String(Number(selYear) - 1);
+  const yoySub = (v: number, p: number) => {
+    if (!p) return null;
+    const d = v - p;
+    const pct = Math.round((d / Math.abs(p)) * 100);
+    return (
+      <small
+        className="stat-sub"
+        style={{ color: d >= 0 ? 'var(--good)' : 'var(--danger)' }}
+      >
+        {d >= 0 ? '▲' : '▼'}
+        {Math.abs(pct)}% vs {prevYear}
+      </small>
+    );
+  };
+
   const withData = rows.filter((r) => r.inc > 0 || r.out > 0);
   const best = withData.reduce(
     (m, r) => (r.sv > (m?.sv ?? -Infinity) ? r : m),
@@ -54,22 +111,36 @@ export default function Yearly() {
 
   return (
     <div>
-      <h2 className="page-title">{year} overview</h2>
+      <h2 className="page-title">{selYear} overview</h2>
       <p className="muted sub-title">
         {withData.length} month{withData.length === 1 ? '' : 's'} with data
       </p>
 
-      <div className="stats">
+      <div className="daily-months">
+        {years.map((y) => (
+          <button
+            key={y}
+            className={y === selYear ? 'ct-btn active' : 'ct-btn'}
+            onClick={() => setSelYear(y)}
+          >
+            {y}
+          </button>
+        ))}
+      </div>
+
+      <div className="stats stats-3">
         <div className="card stat">
           <span className="stat-label">Income</span>
           <span className="stat-value" style={{ color: '#2563eb' }}>
             {fmtCompact(tot.inc, c)}
+            {yoySub(tot.inc, prevTot.inc)}
           </span>
         </div>
         <div className="card stat">
           <span className="stat-label">Spent + EMI</span>
           <span className="stat-value" style={{ color: '#0d9488' }}>
             {fmtCompact(tot.out, c)}
+            {yoySub(tot.out, prevTot.out)}
           </span>
         </div>
         <div className="card stat">
@@ -82,7 +153,25 @@ export default function Yearly() {
             >
               {fmtCompact(tot.sv, c)}
               {rate !== null && <small className="stat-sub">{rate}% rate</small>}
+              {yoySub(tot.sv, prevTot.sv)}
             </span>
+          </span>
+        </div>
+      </div>
+
+      <div className="stats">
+        <div className="card stat">
+          <span className="stat-label">Saved so far · all months</span>
+          <span
+            className="stat-value"
+            style={{
+              color: banked >= 0 ? 'var(--good)' : 'var(--danger)',
+            }}
+          >
+            {fmtCompact(banked, c)}
+            <small className="stat-sub">
+              cumulative — incl. prior years, lent/repaid by entry date
+            </small>
           </span>
         </div>
       </div>
@@ -103,9 +192,20 @@ export default function Yearly() {
               <span className="dot" style={{ background: '#16a34a' }} />
               Left
             </span>
+            <span>
+              <span
+                className="dot"
+                style={{ background: 'var(--muted)' }}
+              />
+              MoM
+            </span>
           </span>
         </div>
-        {rows.map((r) => (
+        {rows.map((r, i) => {
+          const p = rows[i - 1];
+          const d =
+            p && (p.inc > 0 || p.out > 0) ? r.sv - p.sv : null;
+          return (
           <div className={r.inc || r.out ? 'row' : 'row yr-dim'} key={r.k}>
             <div className="row-main">
               <span className="row-note">
@@ -124,6 +224,21 @@ export default function Yearly() {
               >
                 {fmtCompact(r.sv, c)}
               </span>
+              <span
+                className="yr-mom"
+                style={{
+                  color:
+                    d === null
+                      ? 'var(--muted)'
+                      : d >= 0
+                        ? 'var(--good)'
+                        : 'var(--danger)',
+                }}
+              >
+                {d === null
+                  ? '—'
+                  : `${d >= 0 ? '▲' : '▼'}${fmtCompact(Math.abs(d), c)}`}
+              </span>
             </span>
             {withData.length > 1 && r === best && (
               <span className="pill yr-chip">best</span>
@@ -132,7 +247,8 @@ export default function Yearly() {
               <span className="pill yr-chip yr-chip-low">low</span>
             )}
           </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

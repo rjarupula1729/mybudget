@@ -136,7 +136,18 @@ export function buildSuggestions(
     });
 
   if (income > 0) {
-    const outflow = curTotal + emiDue;
+    // net lent this month — money out minus repayments in (matches
+    // the dashboard's Left-this-month figure)
+    const netLent =
+      lents
+        .filter((l) => !l.borrowed && monthKey(l.date) === cur)
+        .reduce((a, l) => a + l.amount, 0) -
+      lents
+        .filter((l) => !l.borrowed)
+        .flatMap((l) => l.repaid)
+        .filter((r) => monthKey(r.date) === cur)
+        .reduce((a, r) => a + r.amount, 0);
+    const outflow = curTotal + emiDue + netLent;
     const saved = income - outflow;
     const rate = (saved / income) * 100;
     if (saved < 0)

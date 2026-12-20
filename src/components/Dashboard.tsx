@@ -88,6 +88,25 @@ export default function Dashboard({ sugs }: { sugs: Suggestion[] }) {
     [lents, month]
   );
   const estMonth = income - spent - emiDue - netLent;
+  // previous month's leftover → real MoM delta
+  const prev = shiftMonth(month, -1);
+  const prevLeft = useMemo(() => {
+    const inc = incomeForMonth(prev, incomes);
+    const sp = expenses
+      .filter((e) => monthKey(e.date) === prev)
+      .reduce((a, e) => a + e.amount, 0);
+    const em = emiForMonth(prev, emis);
+    const nl =
+      lents
+        .filter((l) => !l.borrowed && monthKey(l.date) === prev)
+        .reduce((a, l) => a + l.amount, 0) -
+      lents
+        .filter((l) => !l.borrowed)
+        .flatMap((l) => l.repaid)
+        .filter((r) => monthKey(r.date) === prev)
+        .reduce((a, r) => a + r.amount, 0);
+    return inc - sp - em - nl;
+  }, [expenses, incomes, emis, lents, prev]);
   // banked savings: this month's leftover compounds with all prior months
   const firstKey = useMemo(
     () =>
@@ -105,7 +124,7 @@ export default function Dashboard({ sugs }: { sugs: Suggestion[] }) {
     [expenses, incomes, emis, lents, month]
   );
   const rate = income > 0 ? (estMonth / income) * 100 : null;
-  const momDelta = firstKey < month ? estMonth : null;
+  const momDelta = firstKey < month ? estMonth - prevLeft : null;
 
   const slice = (entries: [string, number][]): Slice[] =>
     entries
@@ -399,7 +418,7 @@ export default function Dashboard({ sugs }: { sugs: Suggestion[] }) {
         <h2 className="page-title">{greeting}</h2>
         <span className="greet-right">
           <button className="btn mini" onClick={() => setYearOpen(true)}>
-            {month.slice(0, 4)} ▾
+            YoY ▾
           </button>
           <span className="muted sub-title">
             {monthShort(month)} overview
@@ -436,9 +455,13 @@ export default function Dashboard({ sugs }: { sugs: Suggestion[] }) {
         )}
         {statBtn(
           'savings',
-          'Est. savings',
-          <span style={{ color: est < 0 ? 'var(--danger)' : 'var(--good)' }}>
-            {income ? fmtMoney(est, c) : '—'}
+          `${monthShort(month)} Savings`,
+          <span
+            style={{
+              color: estMonth < 0 ? 'var(--danger)' : 'var(--good)',
+            }}
+          >
+            {income ? fmtMoney(estMonth, c) : '—'}
             {momDelta !== null && (
               <small
                 className="stat-sub"
@@ -447,12 +470,15 @@ export default function Dashboard({ sugs }: { sugs: Suggestion[] }) {
                 }}
               >
                 {momDelta >= 0 ? '▲' : '▼'}
-                {fmtCompact(Math.abs(momDelta), c)} MoM
+                {fmtCompact(Math.abs(momDelta), c)} vs {monthShort(prev)}
               </small>
             )}
             {rate !== null && (
-              <small className="stat-sub">{rate.toFixed(0)}% rate</small>
+              <small className="stat-sub">{rate.toFixed(0)}% saved</small>
             )}
+            <small className="stat-sub">
+              {fmtCompact(est, c)} all-time
+            </small>
           </span>
         )}
       </div>
@@ -485,7 +511,7 @@ export default function Dashboard({ sugs }: { sugs: Suggestion[] }) {
               </strong>
               <span className="muted small">
                 {estMonth > 0
-                  ? `${daysLeft}d left in ${monthShort(month)} · ${fmtCompact(Math.max(est, 0), c)} banked`
+                  ? `${daysLeft}d left in ${monthShort(month)} · ${fmtCompact(Math.max(est, 0), c)} all-time`
                   : `over budget by ${fmtMoney(-estMonth, c)} · ${daysLeft}d left`}
               </span>
             </div>
@@ -773,7 +799,7 @@ export default function Dashboard({ sugs }: { sugs: Suggestion[] }) {
               Suggested split of this month's {fmtMoney(estMonth, c)} leftover:
             </p>
             {SAVINGS_PLAN.map((p) => {
-              const amt = Math.round((est * p.pct) / 100);
+              const amt = Math.round((estMonth * p.pct) / 100);
               if (amt <= 0) return null;
               const g = goals.find(
                 (x) => x.name.toLowerCase() === p.name.toLowerCase()
