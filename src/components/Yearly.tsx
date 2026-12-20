@@ -3,9 +3,8 @@ import { useBudget } from '../store';
 import {
   bankedSavings,
   currentMonthKey,
-  emiForMonth,
+  emiDueInMonth,
   fmtCompact,
-  incomeForMonth,
   monthKey,
   monthShort,
 } from '../utils';
@@ -15,6 +14,8 @@ interface Row {
   inc: number;
   out: number;
   sv: number;
+  ins: [string, number][];
+  outs: [string, number][];
 }
 
 export default function Yearly() {
@@ -38,29 +39,38 @@ export default function Yearly() {
   const monthRows = (yy: string, n: number): Row[] =>
     Array.from({ length: n }, (_, i) => {
       const k = `${yy}-${String(i + 1).padStart(2, '0')}`;
-      const sp = expenses
+      // every cash flow lands in its entry month, so Left = In − Out;
+      // items keep each record's name so nothing hides inside a total
+      const ins: [string, number][] = [];
+      const outs: [string, number][] = [];
+      incomes
+        .filter((x) => monthKey(x.date) === k)
+        .forEach((x) => ins.push([x.source, x.amount]));
+      lents.forEach((l) => {
+        if (l.borrowed && monthKey(l.date) === k)
+          ins.push([`Borrowed · ${l.person}`, l.amount]);
+        if (!l.borrowed && monthKey(l.date) === k)
+          outs.push([`Lent · ${l.person}`, l.amount]);
+        l.repaid
+          .filter((r) => monthKey(r.date) === k)
+          .forEach((r) =>
+            (l.borrowed ? outs : ins).push([
+              `Repaid · ${l.person}`,
+              r.amount,
+            ])
+          );
+      });
+      expenses
         .filter((e) => monthKey(e.date) === k)
-        .reduce((a, e) => a + e.amount, 0);
-      // every cash flow lands in its entry month, so Left = In − Out
-      const lentOut = lents
-        .filter((l) => !l.borrowed && monthKey(l.date) === k)
-        .reduce((a, l) => a + l.amount, 0);
-      const lentIn = lents
-        .filter((l) => !l.borrowed)
-        .flatMap((l) => l.repaid)
-        .filter((r) => monthKey(r.date) === k)
-        .reduce((a, r) => a + r.amount, 0);
-      const borrIn = lents
-        .filter((l) => l.borrowed && monthKey(l.date) === k)
-        .reduce((a, l) => a + l.amount, 0);
-      const borrOut = lents
-        .filter((l) => l.borrowed)
-        .flatMap((l) => l.repaid)
-        .filter((r) => monthKey(r.date) === k)
-        .reduce((a, r) => a + r.amount, 0);
-      const inc = incomeForMonth(k, incomes) + lentIn + borrIn;
-      const out = sp + emiForMonth(k, emis) + lentOut + borrOut;
-      return { k, inc, out, sv: inc - out };
+        .forEach((e) =>
+          outs.push([e.note ? `${e.category} · ${e.note}` : e.category, e.amount])
+        );
+      emis
+        .filter((e) => emiDueInMonth(e, k))
+        .forEach((e) => outs.push([`EMI · ${e.name}`, e.amount]));
+      const inc = ins.reduce((a, [, v]) => a + v, 0);
+      const out = outs.reduce((a, [, v]) => a + v, 0);
+      return { k, inc, out, sv: inc - out, ins, outs };
     });
 
   const rows = useMemo(
@@ -184,7 +194,7 @@ export default function Yearly() {
 
       <div className="card">
         <div className="chart-head">
-          <h3>Month by month</h3>
+          <h3>Month</h3>
           <span className="yr-legend">
             <span>
               <span className="dot" style={{ background: '#2563eb' }} />
@@ -214,50 +224,90 @@ export default function Yearly() {
             p && (p.inc > 0 || p.out > 0 || r.inc > 0 || r.out > 0)
               ? r.sv - p.sv
               : null;
+          // % move in Left vs previous month — from a ₹0 baseline any
+          // move reads as a full ±100% swing
+          const pct =
+            d !== null && d !== 0 && p
+              ? p.sv !== 0
+                ? Math.round((d / Math.abs(p.sv)) * 100)
+                : d > 0
+                  ? 100
+                  : -100
+              : null;
+          const nums = (
+            <>
+              <div className="row-main">
+                <span className="row-note">
+                  {monthShort(r.k)}
+                  {r.k === cur && ' *'}
+                </span>
+              </div>
+              <span className="yr-nums">
+                <span className="yr-in">{fmtCompact(r.inc, c)}</span>
+                <span className="yr-out">{fmtCompact(r.out, c)}</span>
+                <span
+                  className="yr-sv"
+                  style={{
+                    color: r.sv >= 0 ? 'var(--good)' : 'var(--danger)',
+                  }}
+                >
+                  {fmtCompact(r.sv, c)}
+                </span>
+                <span
+                  className="yr-mom"
+                  style={{
+                    color:
+                      d === null || d === 0
+                        ? 'var(--muted)'
+                        : d > 0
+                          ? 'var(--good)'
+                          : 'var(--danger)',
+                  }}
+                >
+                  {d === null
+                    ? '—'
+                    : d === 0
+                      ? '0%'
+                      : `${pct! > 0 ? '+' : ''}${pct}%`}
+                </span>
+              </span>
+              {withData.length > 1 && r === best && (
+                <span className="pill yr-chip">best</span>
+              )}
+              {withData.length > 1 && r === worst && (
+                <span className="pill yr-chip yr-chip-low">low</span>
+              )}
+            </>
+          );
+          const hasItems = r.ins.length > 0 || r.outs.length > 0;
+          if (!hasItems)
+            return (
+              <div className="row yr-dim" key={r.k}>
+                {nums}
+              </div>
+            );
           return (
-          <div className={r.inc || r.out ? 'row' : 'row yr-dim'} key={r.k}>
-            <div className="row-main">
-              <span className="row-note">
-                {monthShort(r.k)}
-                {r.k === cur && ' *'}
-              </span>
+            <div className="row" key={r.k} style={{ display: 'block' }}>
+              <details>
+                <summary className="yr-sum">
+                  {nums}
+                </summary>
+                <div className="yr-items muted small">
+                  {r.ins.map(([n, v], j) => (
+                    <div className="yr-item" key={`in${j}`}>
+                      <span>{n}</span>
+                      <span className="yr-in">+{fmtCompact(v, c)}</span>
+                    </div>
+                  ))}
+                  {r.outs.map(([n, v], j) => (
+                    <div className="yr-item" key={`out${j}`}>
+                      <span>{n}</span>
+                      <span className="yr-out">−{fmtCompact(v, c)}</span>
+                    </div>
+                  ))}
+                </div>
+              </details>
             </div>
-            <span className="yr-nums">
-              <span className="yr-in">{fmtCompact(r.inc, c)}</span>
-              <span className="yr-out">{fmtCompact(r.out, c)}</span>
-              <span
-                className="yr-sv"
-                style={{
-                  color: r.sv >= 0 ? 'var(--good)' : 'var(--danger)',
-                }}
-              >
-                {fmtCompact(r.sv, c)}
-              </span>
-              <span
-                className="yr-mom"
-                style={{
-                  color:
-                    d === null
-                      ? 'var(--muted)'
-                      : d >= 0
-                        ? 'var(--good)'
-                        : 'var(--danger)',
-                }}
-              >
-                {d === null
-                  ? '—'
-                  : d === 0
-                    ? fmtCompact(0, c)
-                    : `${d > 0 ? '▲' : '▼'}${fmtCompact(Math.abs(d), c)}`}
-              </span>
-            </span>
-            {withData.length > 1 && r === best && (
-              <span className="pill yr-chip">best</span>
-            )}
-            {withData.length > 1 && r === worst && (
-              <span className="pill yr-chip yr-chip-low">low</span>
-            )}
-          </div>
           );
         })}
       </div>

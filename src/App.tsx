@@ -7,6 +7,7 @@ import Expenses from './components/Expenses';
 import Income from './components/Income';
 import Goals from './components/Goals';
 import MonthReview from './components/MonthReview';
+import Yearly from './components/Yearly';
 import Lock, { pinIsSet } from './components/Lock';
 import SettingsPage from './components/SettingsPage';
 
@@ -53,6 +54,7 @@ export default function App() {
   );
   const [bellOpen, setBellOpen] = useState(false);
   const [revOpen, setRevOpen] = useState(false);
+  const [yearOpen, setYearOpen] = useState(false);
   const [emiSect, setEmiSect] = useState<EmiSect>('emi');
   const [locked, setLocked] = useState(pinIsSet);
   const { expenses, incomes, emis, goals, lents, settings } = useBudget();
@@ -109,8 +111,34 @@ export default function App() {
           <button
             className="bell"
             onClick={() => {
+              setYearOpen((o) => !o);
+              setBellOpen(false);
+              setRevOpen(false);
+            }}
+            aria-label="Yearly overview"
+          >
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <rect x="3" y="4" width="18" height="18" rx="2" />
+              <path d="M16 2v4" />
+              <path d="M8 2v4" />
+              <path d="M3 10h18" />
+            </svg>
+          </button>
+          <button
+            className="bell"
+            onClick={() => {
               setRevOpen((o) => !o);
               setBellOpen(false);
+              setYearOpen(false);
             }}
             aria-label="Month review"
           >
@@ -134,6 +162,7 @@ export default function App() {
             onClick={() => {
               setBellOpen((o) => !o);
               setRevOpen(false);
+              setYearOpen(false);
             }}
             aria-label="Notifications"
           >
@@ -163,6 +192,17 @@ export default function App() {
             <MonthReview />
           </div>
         </>
+      )}
+      {yearOpen && (
+        <div className="yr-overlay">
+          <button
+            className="btn mini yr-close"
+            onClick={() => setYearOpen(false)}
+          >
+            ✕ Close
+          </button>
+          <Yearly />
+        </div>
       )}
       {bellOpen && (
         <>

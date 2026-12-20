@@ -688,6 +688,30 @@ button.card.stat {
   opacity: 0.45;
 }
 
+.yr-sum {
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  list-style: none;
+}
+
+.yr-sum::-webkit-details-marker {
+  display: none;
+}
+
+.yr-items {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+
+.yr-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 1px 0;
+}
+
 .yr-chip {
   font-size: 9px;
   padding: 1px 7px;

@@ -21,7 +21,6 @@ import {
   todayISO,
 } from '../utils';
 import { Donut, type Slice } from './Donut';
-import Yearly from './Yearly';
 
 type View = 'all' | 'spent' | 'emis' | 'income' | 'savings';
 
@@ -63,7 +62,6 @@ export default function Dashboard({
   );
   const [dailyMonth, setDailyMonth] = useState(currentMonthKey());
   const [applied, setApplied] = useState<string[]>([]);
-  const [yearOpen, setYearOpen] = useState(false);
   const c = settings.currency;
   const month = currentMonthKey();
 
@@ -461,9 +459,6 @@ export default function Dashboard({
       <div className="greet-row">
         <h2 className="page-title">{greeting}</h2>
         <span className="greet-right">
-          <button className="btn mini" onClick={() => setYearOpen(true)}>
-            YoY ▾
-          </button>
           <span className="muted sub-title">
             {monthShort(month)} overview
           </span>
@@ -911,17 +906,6 @@ export default function Dashboard({
         )}
       </div>
 
-      {yearOpen && (
-        <div className="yr-overlay">
-          <button
-            className="btn mini yr-close"
-            onClick={() => setYearOpen(false)}
-          >
-            ✕ Close
-          </button>
-          <Yearly />
-        </div>
-      )}
     </>
   );
 }

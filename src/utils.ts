@@ -144,9 +144,9 @@ export const uid = () =>
 export function fmtMoney(n: number, currency: string): string {
   const rounded = Math.round(n * 100) / 100;
   const str = new Intl.NumberFormat(undefined, {
-    maximumFractionDigits: rounded % 1 === 0 ? 0 : 2,
-  }).format(rounded);
-  return `${currency}${str}`;
+    maximumFractionDigits: Math.abs(rounded) % 1 === 0 ? 0 : 2,
+  }).format(Math.abs(rounded));
+  return `${n < 0 ? '-' : ''}${currency}${str}`;
 }
 
 export const todayISO = () => {
@@ -189,14 +189,17 @@ export function daysUntil(iso: string): number {
   return Math.round((d - t) / 86400000);
 }
 
-/** Compact money format, e.g. ₹50K — for tight chart labels. */
+/** Compact money format, e.g. ₹50K / -₹5K — sign stays before the
+    currency symbol so negatives read naturally. */
 export function fmtCompact(n: number, currency: string): string {
+  const sign = n < 0 ? '-' : '';
   return (
+    sign +
     currency +
     new Intl.NumberFormat(undefined, {
       notation: 'compact',
       maximumFractionDigits: 1,
-    }).format(n)
+    }).format(Math.abs(n))
   );
 }
 
