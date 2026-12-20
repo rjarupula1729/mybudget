@@ -36,7 +36,7 @@ export default function InterestCalc({
   );
   const years = days / 365;
   const res =
-    mode && p > 0 && r > 0 && days > 0
+    mode && p > 0 && !isNaN(r) && r >= 0 && days > 0
       ? {
           i:
             mode === 'si'
