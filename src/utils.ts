@@ -185,6 +185,42 @@ export function shiftMonth(key: string, delta: number): string {
   return `${yy}-${String(mm).padStart(2, '0')}`;
 }
 
+/** Open WhatsApp's share picker with a pre-filled message. */
+export const shareWhatsApp = (text: string) =>
+  window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
+
+/** Bordered 'receipt card' for WhatsApp — the triple-backtick block
+    renders monospace on phones so the box stays aligned. */
+export function waCard(
+  title: string,
+  rows: [string, string][],
+  total: [string, string],
+  note: string
+): string {
+  const W = 26; // inner width — fits phone screens without wrapping
+  const bar = (l: string, v: string) =>
+    `│${l.slice(0, W - v.length).padEnd(W - v.length)}${v}│`;
+  const centered = (s: string) => {
+    const t = s.slice(0, W);
+    const p = W - t.length;
+    const left = Math.floor(p / 2);
+    return `│${' '.repeat(left)}${t}${' '.repeat(p - left)}│`;
+  };
+  const line = '─'.repeat(W);
+  return [
+    '```',
+    `┌${line}┐`,
+    centered(title),
+    `├${line}┤`,
+    ...rows.map(([l, v]) => bar(l, v)),
+    `├${line}┤`,
+    bar(total[0], total[1]),
+    `└${line}┘`,
+    '```',
+    note,
+  ].join('\n');
+}
+
 export function monthLabel(key: string): string {
   const [y, m] = key.split('-').map(Number);
   return new Date(y, m - 1, 1).toLocaleString(undefined, {

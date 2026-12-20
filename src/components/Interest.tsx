@@ -1,10 +1,13 @@
 import { useState } from 'react';
-import { fmtMoney, todayISO } from '../utils';
+import { fmtMoney, shareWhatsApp, todayISO, waCard } from '../utils';
 
 interface Props {
   principal: number; // default base — the outstanding amount
   since: string; // ISO date — the lent/borrowed date
   currency: string;
+  shareTitle?: string; // card title — enables the Share button
+  shareRows?: [string, string][]; // statement rows before interest
+  borrowed?: boolean; // flips the closing line to "I'll settle…"
 }
 
 const DAY = 86_400_000;
@@ -21,6 +24,9 @@ export default function InterestCalc({
   principal,
   since,
   currency: c,
+  shareTitle,
+  shareRows,
+  borrowed,
 }: Props) {
   const [amt, setAmt] = useState(String(principal));
   const [rate, setRate] = useState('');
@@ -45,6 +51,25 @@ export default function InterestCalc({
           days,
         }
       : null;
+
+  const shareMsg = () => {
+    if (!res || !shareTitle) return;
+    shareWhatsApp(
+      waCard(
+        shareTitle,
+        [
+          ...(shareRows ?? []),
+          [' Rate', `${r}% ${mode === 'si' ? 'simple' : 'compound'}`],
+          [' Calc till', payDate],
+          [' Interest', fmtMoney(res.i, c)],
+        ],
+        [' TOTAL TO PAY', fmtMoney(p + res.i, c)],
+        borrowed
+          ? "I'll settle this soon."
+          : 'Please settle when you can.'
+      )
+    );
+  };
 
   return (
     <div className="intcalc">
@@ -102,6 +127,15 @@ export default function InterestCalc({
           'Set rate + pay date, pick Simple or Compound.'
         )}
       </div>
+      {res && shareTitle && (
+        <button
+          className="btn mini"
+          style={{ marginTop: 6 }}
+          onClick={shareMsg}
+        >
+          Share on WhatsApp
+        </button>
+      )}
     </div>
   );
 }

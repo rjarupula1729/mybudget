@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useBudget } from '../store';
 import type { Lent } from '../types';
-import { fmtMoney, todayISO } from '../utils';
+import { fmtMoney, shareWhatsApp, todayISO, waCard } from '../utils';
 import InterestCalc from './Interest';
 
 const DAY = 86_400_000;
@@ -57,6 +57,22 @@ export default function Lends() {
     setRepayFor(null);
     setRepayAmt('');
   };
+
+  const shareStatement = (l: Lent) =>
+    shareWhatsApp(
+      waCard(
+        `LENT DUE — ${l.person.toUpperCase()}`,
+        [
+          [' Principal', fmtMoney(l.amount, c)],
+          [' Lent on', l.date],
+          [' Calc till', todayISO()],
+          [' Repaid', fmtMoney(l.amount - outstanding(l), c)],
+          [' Interest', fmtMoney(0, c)],
+        ],
+        [' TOTAL TO PAY', fmtMoney(outstanding(l), c)],
+        'Please settle when you can.'
+      )
+    );
 
   return (
     <>
@@ -208,6 +224,12 @@ export default function Lends() {
                 >
                   Interest
                 </button>
+                <button
+                  className="btn secondary"
+                  onClick={() => shareStatement(l)}
+                >
+                  Share
+                </button>
               </div>
             )}
             {calcFor === l.id && (
@@ -215,6 +237,13 @@ export default function Lends() {
                 principal={outstanding(l)}
                 since={l.date}
                 currency={c}
+                shareTitle={`LENT DUE — ${l.person.toUpperCase()}`}
+                shareRows={[
+                  [' Principal', fmtMoney(l.amount, c)],
+                  [' Lent on', l.date],
+                  [' Repaid', fmtMoney(l.amount - outstanding(l), c)],
+                  [' Pending', fmtMoney(outstanding(l), c)],
+                ]}
               />
             )}
           </div>
