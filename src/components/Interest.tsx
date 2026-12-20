@@ -47,7 +47,7 @@ export default function InterestCalc({
       ? {
           i:
             mode === 'si'
-              ? (p * r * years) / 100
+              ? (p * r * (days / 30)) / 1200 // 30-day months
               : p * (Math.pow(1 + r / 100, years) - 1),
           days,
         }
@@ -60,41 +60,27 @@ export default function InterestCalc({
     const monthlyStr = Number.isInteger(monthly)
       ? `${monthly}`
       : monthly.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
-    // complete calendar months elapsed + leftover days
-    const d1 = new Date(since + 'T00:00:00');
-    const d2 = new Date(payDate + 'T00:00:00');
-    let months =
-      (d2.getFullYear() - d1.getFullYear()) * 12 +
-      (d2.getMonth() - d1.getMonth());
-    let mid = new Date(d1);
-    mid.setMonth(d1.getMonth() + months);
-    if (mid > d2) {
-      months--;
-      mid = new Date(d1);
-      mid.setMonth(d1.getMonth() + months);
-    }
-    const monthDays = Math.max(
-      0,
-      Math.floor((mid.getTime() - d1.getTime()) / DAY)
-    );
-    const remDays = Math.max(0, days - monthDays);
+    // 30-day months elapsed + leftover days
+    const months = Math.floor(days / 30);
+    const remDays = days - months * 30;
+    const perMonth = (p * r) / 1200;
     const interestRows: [string, string][] = [];
     if (withInterest) {
       interestRows.push(['Rate', `₹${monthlyStr} / ₹100 / month`]);
       if (mode === 'si')
-        interestRows.push(['Per month', fmtMoney((p * r) / 1200, c)]);
+        interestRows.push(['Per month', fmtMoney(perMonth, c)]);
     }
     interestRows.push(['Calc till', payDate]);
     if (withInterest && mode === 'si') {
       if (months > 0)
         interestRows.push([
           `${months} mo interest`,
-          fmtMoney((res.i * monthDays) / days, c),
+          fmtMoney(perMonth * months, c),
         ]);
       if (remDays > 0)
         interestRows.push([
           `${remDays} day${remDays === 1 ? '' : 's'} interest`,
-          fmtMoney((res.i * remDays) / days, c),
+          fmtMoney((perMonth / 30) * remDays, c),
         ]);
     }
     if (withInterest) interestRows.push(['Interest', fmtMoney(res.i, c)]);
