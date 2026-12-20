@@ -13,7 +13,6 @@ import {
   monthKey,
   shiftMonth,
 } from '../utils';
-import Lends from './Lends';
 
 const PRESET_CURRENCIES = ['₹', '$', '€', '£', '¥', 'د.إ', 'RM', 'R'];
 
@@ -326,8 +325,6 @@ export default function SettingsPage() {
           </button>
         </div>
       </details>
-
-      <Lends />
     </div>
   );
 }

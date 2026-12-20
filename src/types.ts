@@ -49,6 +49,7 @@ export interface Lent {
   date: string; // ISO yyyy-mm-dd — when lent
   note: string;
   repaid: { date: string; amount: number }[]; // partial repayments
+  borrowed?: boolean; // true = money you took from person (you owe them)
 }
 
 export interface Settings {

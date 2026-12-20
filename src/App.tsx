@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useBudget } from './store';
 import { buildSuggestions } from './suggestions';
 import Dashboard from './components/Dashboard';
-import Emis from './components/Emis';
+import Emis, { type EmiSect } from './components/Emis';
 import Expenses from './components/Expenses';
 import Income from './components/Income';
 import Goals from './components/Goals';
@@ -25,6 +25,7 @@ interface Alert {
   text: string;
   tab: Tab;
   targetId?: string;
+  sect?: EmiSect;
 }
 
 const LEVEL_ORDER = { danger: 0, warn: 1, info: 2 } as const;
@@ -51,6 +52,7 @@ export default function App() {
   );
   const [bellOpen, setBellOpen] = useState(false);
   const [revOpen, setRevOpen] = useState(false);
+  const [emiSect, setEmiSect] = useState<EmiSect>('emi');
   const { expenses, incomes, emis, goals, lents, settings } = useBudget();
 
   // bell shows only actionable alerts (warn/danger); tap → source page
@@ -71,6 +73,7 @@ export default function App() {
       text: s.text,
       tab: s.tab ?? 'dashboard',
       targetId: s.targetId,
+      sect: s.sect,
     }))
     .sort((a, b) => LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level]);
 
@@ -150,6 +153,7 @@ export default function App() {
                   className={`bell-item bell-${a.level}`}
                   onClick={() => {
                     setTab(a.tab);
+                    if (a.sect) setEmiSect(a.sect);
                     setBellOpen(false);
                     if (a.targetId)
                       window.setTimeout(() => {
@@ -179,7 +183,9 @@ export default function App() {
         {tab === 'expenses' && (
           <Expenses sharedSms={init.shared} quickAdd={init.quick} />
         )}
-        {tab === 'emis' && <Emis />}
+        {tab === 'emis' && (
+          <Emis sect={emiSect} onSect={setEmiSect} />
+        )}
         {tab === 'goals' && <Goals />}
         {tab === 'settings' && <SettingsPage />}
       </main>

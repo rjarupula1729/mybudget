@@ -25,6 +25,7 @@ export interface Suggestion {
   text: string;
   tab?: SuggestionTab; // where to navigate when tapped
   targetId?: string; // DOM id to scroll to on that page
+  sect?: 'emi' | 'borrow' | 'lent'; // sub-screen on the EMIs page
 }
 
 export function buildSuggestions(
@@ -207,6 +208,7 @@ export function buildSuggestions(
       s.push({
         level: d === 0 ? 'danger' : 'warn',
         tab: 'emis',
+        sect: 'emi',
         targetId: `emi-${e.id}`,
         text: `${e.name} EMI ${fmtMoney(e.amount, c)} debits ${
           d === 0 ? 'today' : `in ${d} day${d === 1 ? '' : 's'}`
@@ -264,10 +266,20 @@ export function buildSuggestions(
     const days = Math.floor(
       (Date.now() - new Date(l.date + 'T00:00:00').getTime()) / 86_400_000
     );
-    if (days >= 15)
+    if (days < 15) continue;
+    if (l.borrowed)
       s.push({
         level: 'warn',
-        tab: 'settings',
+        tab: 'emis',
+        sect: 'borrow',
+        targetId: `lent-${l.id}`,
+        text: `You owe ${l.person} ${fmtMoney(pending, c)} — ${days} days since borrowed.`,
+      });
+    else
+      s.push({
+        level: 'warn',
+        tab: 'emis',
+        sect: 'lent',
         targetId: `lent-${l.id}`,
         text: `${fmtMoney(pending, c)} owed by ${l.person} — ${days} days since lent (follow-up #${Math.floor(days / 15)} due).`,
       });

@@ -321,14 +321,8 @@ export default function Dashboard() {
     ...trend.map((_, i) => drill.reduce((a, d) => a + d.vals[i], 0)),
     1
   );
-  // benchmark: monthly savings-target line (income × target %)
-  const showTarget = view === 'all' || view === 'savings';
-  const targetVals = trend.map(
-    (t) => (t.inc * settings.savingsTargetPct) / 100
-  );
   const lineMax = Math.max(
     ...chartSeries.flatMap((s) => s.vals),
-    ...(showTarget ? targetVals : [0]),
     1
   );
   const linePts = chartSeries.map((s) =>
@@ -338,10 +332,6 @@ export default function Dashboard() {
       v,
     }))
   );
-  const targetPts = targetVals.map((v, i) => ({
-    x: 20 + i * (260 / (trend.length - 1)),
-    y: 100 - (v / lineMax) * 90,
-  }));
 
   const applyPlan = (name: string, amt: number) => {
     const entry = {
@@ -691,28 +681,6 @@ export default function Dashboard() {
         ) : (
           <div className="trend-line-wrap">
             <svg viewBox="0 0 300 112" className="linechart">
-              {showTarget && (
-                <g>
-                  <polyline
-                    fill="none"
-                    stroke="#16a34a"
-                    strokeWidth="1.5"
-                    strokeDasharray="4 3"
-                    points={targetPts.map((p) => `${p.x},${p.y}`).join(' ')}
-                  />
-                  <text
-                    x={targetPts[targetPts.length - 1].x}
-                    y={Math.max(
-                      targetPts[targetPts.length - 1].y - 5,
-                      8
-                    )}
-                    textAnchor="middle"
-                    className="line-val"
-                  >
-                    Target {settings.savingsTargetPct}%
-                  </text>
-                </g>
-              )}
               {linePts.map((pts, si) => (
                 <g key={chartSeries[si].label}>
                   <polyline

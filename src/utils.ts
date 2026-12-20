@@ -99,11 +99,14 @@ export function bankedSavings(
       .filter((e) => monthKey(e.date) === k)
       .reduce((a, e) => a + e.amount, 0);
     const em = emiForMonth(k, emis);
+    // borrowed entries excluded — money you took isn't a spend and its
+    // repayment isn't an expense; it only lives as a tracked balance
     const lent =
       lents
-        .filter((l) => monthKey(l.date) === k)
+        .filter((l) => !l.borrowed && monthKey(l.date) === k)
         .reduce((a, l) => a + l.amount, 0) -
       lents
+        .filter((l) => !l.borrowed)
         .flatMap((l) => l.repaid)
         .filter((r) => monthKey(r.date) === k)
         .reduce((a, r) => a + r.amount, 0);

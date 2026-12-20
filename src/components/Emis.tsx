@@ -1,6 +1,10 @@
 import { useState, type FormEvent } from 'react';
 import { useBudget } from '../store';
 import type { Emi } from '../types';
+import Borrowed from './Borrowed';
+import Lends from './Lends';
+
+export type EmiSect = 'emi' | 'borrow' | 'lent';
 import {
   currentMonthKey,
   dayOrdinal,
@@ -16,7 +20,13 @@ import {
 
 const isActive = (e: Emi) => !e.endDate || monthsUntil(e.endDate) > 0;
 
-export default function Emis() {
+export default function Emis({
+  sect,
+  onSect,
+}: {
+  sect: EmiSect;
+  onSect: (s: EmiSect) => void;
+}) {
   const {
     emis,
     addEmi,
@@ -92,8 +102,28 @@ export default function Emis() {
 
   return (
     <>
-      <h2 className="page-title">EMIs & loans</h2>
+      <h2 className="page-title">Loans & dues</h2>
 
+      <div className="emi-tabs">
+        {(
+          [
+            ['emi', 'EMIs'],
+            ['borrow', 'Borrow'],
+            ['lent', 'Lent'],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            className={`ct-btn${sect === id ? ' active' : ''}`}
+            onClick={() => onSect(id)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {sect === 'emi' && (
+        <>
       <div className="stats">
         <div className="card stat">
           <span className="stat-label">Monthly EMI outflow</span>
@@ -307,6 +337,11 @@ export default function Emis() {
           ))}
         </div>
       )}
+        </>
+      )}
+
+      {sect === 'borrow' && <Borrowed />}
+      {sect === 'lent' && <Lends />}
     </>
   );
 }

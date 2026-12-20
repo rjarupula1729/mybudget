@@ -212,11 +212,30 @@ export function downloadLedgerPdf(
     ])
   );
 
-  if (data.lents?.length) {
+  const lentOut = (data.lents ?? []).filter((l) => !l.borrowed);
+  if (lentOut.length) {
     section('Money lent');
     table(
       ['Person', 'Lent', 'Repaid', 'Pending', 'On'],
-      data.lents.map((l) => {
+      lentOut.map((l) => {
+        const repaid = l.repaid.reduce((a, r) => a + r.amount, 0);
+        return [
+          l.person,
+          m(l.amount),
+          m(repaid),
+          m(l.amount - repaid),
+          l.date,
+        ];
+      })
+    );
+  }
+
+  const borrowed = (data.lents ?? []).filter((l) => l.borrowed);
+  if (borrowed.length) {
+    section('Money borrowed');
+    table(
+      ['Person', 'Borrowed', 'Repaid', 'Pending', 'On'],
+      borrowed.map((l) => {
         const repaid = l.repaid.reduce((a, r) => a + r.amount, 0);
         return [
           l.person,

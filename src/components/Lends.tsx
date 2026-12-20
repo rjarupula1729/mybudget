@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { useBudget } from '../store';
 import type { Lent } from '../types';
 import { fmtMoney, todayISO } from '../utils';
+import InterestCalc from './Interest';
 
 const DAY = 86_400_000;
 const REMIND_EVERY = 15;
@@ -26,9 +27,11 @@ export default function Lends() {
   const [note, setNote] = useState('');
   const [repayFor, setRepayFor] = useState<string | null>(null);
   const [repayAmt, setRepayAmt] = useState('');
+  const [calcFor, setCalcFor] = useState<string | null>(null);
 
-  const active = lents.filter((l) => outstanding(l) > 0);
-  const settled = lents.filter((l) => outstanding(l) <= 0);
+  const lentOut = lents.filter((l) => !l.borrowed);
+  const active = lentOut.filter((l) => outstanding(l) > 0);
+  const settled = lentOut.filter((l) => outstanding(l) <= 0);
   const totalOut = active.reduce((a, l) => a + outstanding(l), 0);
   const dueFollowUp = active.filter(
     (l) => daysSince(l.date) >= REMIND_EVERY
@@ -54,8 +57,6 @@ export default function Lends() {
 
   return (
     <>
-      <h2 className="page-title">Money lent</h2>
-
       <div className="stats">
         <div className="card stat">
           <span className="stat-label">Outstanding</span>
@@ -117,7 +118,7 @@ export default function Lends() {
         </form>
       </div>
 
-      {lents.length === 0 && (
+      {lentOut.length === 0 && (
         <p className="muted center">Nothing lent to anyone yet.</p>
       )}
 
@@ -190,7 +191,22 @@ export default function Lends() {
                 >
                   Record repayment
                 </button>
+                <button
+                  className="btn secondary"
+                  onClick={() =>
+                    setCalcFor(calcFor === l.id ? null : l.id)
+                  }
+                >
+                  Interest
+                </button>
               </div>
+            )}
+            {calcFor === l.id && (
+              <InterestCalc
+                principal={outstanding(l)}
+                since={l.date}
+                currency={c}
+              />
             )}
           </div>
         );

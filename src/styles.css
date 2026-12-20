@@ -231,20 +231,20 @@ main {
 .form {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 7px;
 }
 
 .form-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 8px;
+  gap: 7px;
 }
 
 input,
 select {
   font: inherit;
   font-size: 13px;
-  padding: 9px 10px;
+  padding: 8px 9px;
   border: 1px solid var(--line);
   border-radius: 10px;
   width: 100%;
@@ -273,7 +273,7 @@ select:focus {
 .field {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
 }
 
 .field-label {
@@ -483,7 +483,7 @@ select:focus {
   border-radius: 10px;
   background: #fff;
   resize: vertical;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
 
 .sms-row {
@@ -497,7 +497,7 @@ select:focus {
 }
 
 .search {
-  margin-bottom: 8px;
+  margin-bottom: 6px;
 }
 
 @keyframes dupe-flash {
@@ -545,18 +545,18 @@ select:focus {
 
 /* category bars */
 .catbar {
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
 
 .catbar-head {
   display: flex;
   justify-content: space-between;
   font-size: 10px;
-  margin-bottom: 4px;
+  margin-bottom: 3px;
 }
 
 .progress {
-  height: 8px;
+  height: 6px;
   background: #e5e7eb;
   border-radius: 99px;
   overflow: hidden;
@@ -998,7 +998,7 @@ button.card.stat {
   justify-content: space-between;
   align-items: flex-start;
   gap: 8px;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
 
 .emi-right {
@@ -1013,7 +1013,7 @@ button.card.stat {
   color: var(--teal-dark);
   background: #e6f4f2;
   border-radius: 99px;
-  padding: 3px 8px;
+  padding: 2px 7px;
   white-space: nowrap;
 }
 
@@ -1082,7 +1082,7 @@ button.card.stat {
 .topup {
   display: flex;
   gap: 6px;
-  margin-top: 10px;
+  margin-top: 8px;
 }
 
 .topup input {
@@ -1090,7 +1090,7 @@ button.card.stat {
 }
 
 .topup .btn {
-  padding: 8px 14px;
+  padding: 7px 12px;
 }
 
 /* collapsible cards */
@@ -1125,6 +1125,46 @@ details.collapse[open] > summary {
 
 details.collapse[open] > summary::after {
   transform: rotate(90deg);
+}
+
+.emi-tabs {
+  display: flex;
+  gap: 6px;
+  margin: 8px 0 12px;
+}
+
+.emi-tabs .ct-btn {
+  flex: 1;
+  padding: 7px 0;
+}
+
+.intcalc {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.intcalc-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.intcalc-row input {
+  flex: 1;
+  min-width: 64px;
+}
+
+.intcalc-row select {
+  width: auto;
+  flex: 0 0 auto;
+}
+
+.intcalc-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
 }
 
 /* settings — compact page scope */
