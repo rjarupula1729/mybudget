@@ -269,6 +269,21 @@ export default function SettingsPage() {
             value={pinNew}
             onChange={(e) => setPinNew(e.target.value.replace(/\D/g, ''))}
           />
+          {!pinSet && pinNew.length >= 4 && (
+            <div>
+              <p className="dupe-msg">
+                A forgotten PIN can't be recovered — it would wipe
+                everything.
+              </p>
+              <button
+                className="btn mini"
+                onClick={download}
+                style={{ marginTop: 6 }}
+              >
+                Download backup first
+              </button>
+            </div>
+          )}
           <div className="btn-row">
             <button className="btn" onClick={savePin}>
               {pinSet ? 'Save' : 'Set lock'}
