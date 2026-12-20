@@ -111,7 +111,7 @@ export default function Borrowed() {
             />
           </div>
           <div className="btn-row">
-            <button className="btn" type="submit">
+            <button className="btn mini" type="submit">
               Add borrowed
             </button>
           </div>
@@ -178,7 +178,7 @@ export default function Borrowed() {
             ) : (
               <div className="btn-row">
                 <button
-                  className="btn secondary"
+                  className="btn mini"
                   onClick={() => {
                     setRepayFor(l.id);
                     setRepayAmt(String(outstanding(l)));
@@ -187,7 +187,7 @@ export default function Borrowed() {
                   Record repayment
                 </button>
                 <button
-                  className="btn secondary"
+                  className="btn mini"
                   onClick={() =>
                     setCalcFor(calcFor === l.id ? null : l.id)
                   }

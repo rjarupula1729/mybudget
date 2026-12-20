@@ -202,13 +202,13 @@ export default function Emis({
             </label>
           )}
           <div className="btn-row">
-            <button className="btn" type="submit">
+            <button className="btn mini" type="submit">
               {editingId ? 'Update EMI' : 'Add EMI'}
             </button>
             {editingId && (
               <button
                 type="button"
-                className="btn secondary"
+                className="btn mini"
                 onClick={resetForm}
               >
                 Cancel

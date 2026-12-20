@@ -138,7 +138,7 @@ function SavingCard({
             value={topNote}
             onChange={(e) => setTopNote(e.target.value)}
           />
-          <button className="btn secondary" type="submit">
+          <button className="btn mini" type="submit">
             Add
           </button>
         </form>
@@ -312,13 +312,13 @@ export default function Goals() {
             </label>
           )}
           <div className="btn-row">
-            <button className="btn" type="submit">
+            <button className="btn mini" type="submit">
               {editingId ? 'Update saving' : 'Set target'}
             </button>
             {editingId && (
               <button
                 type="button"
-                className="btn secondary"
+                className="btn mini"
                 onClick={resetForm}
               >
                 Cancel

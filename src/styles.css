@@ -248,7 +248,7 @@ main {
 .form {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 6px;
 }
 
 .form-row {
@@ -260,10 +260,10 @@ main {
 input,
 select {
   font: inherit;
-  font-size: 13px;
-  padding: 8px 9px;
+  font-size: 12.5px;
+  padding: 5px 8px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 8px;
   width: 100%;
   background: var(--field-bg);
   color: var(--ink);
@@ -1157,7 +1157,7 @@ details.collapse[open] > summary::after {
 
 .emi-tabs .ct-btn {
   flex: 1;
-  padding: 7px 0;
+  padding: 4px 0;
 }
 
 .intcalc {

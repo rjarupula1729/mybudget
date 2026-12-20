@@ -263,13 +263,13 @@ export default function Expenses({
           )}
           {dupeMsg && <p className="dupe-msg">{dupeMsg}</p>}
           <div className="btn-row">
-            <button className="btn" type="submit">
+            <button className="btn mini" type="submit">
               {editingId ? 'Update expense' : 'Add expense'}
             </button>
             {editingId && (
               <button
                 type="button"
-                className="btn secondary"
+                className="btn mini"
                 onClick={resetForm}
               >
                 Cancel
@@ -300,14 +300,14 @@ export default function Expenses({
         />
         <div className="btn-row">
           <button
-            className="btn secondary"
+            className="btn mini"
             onClick={runParse}
             disabled={!smsText.trim()}
           >
             Parse messages
           </button>
           {parsed && parsed.some((p) => p.include) && (
-            <button className="btn" onClick={addParsed}>
+            <button className="btn mini" onClick={addParsed}>
               Add {parsed.filter((p) => p.include).length} expense
               {parsed.filter((p) => p.include).length > 1 ? 's' : ''}
             </button>
