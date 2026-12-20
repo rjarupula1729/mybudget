@@ -38,23 +38,29 @@ export default function Yearly() {
   const monthRows = (yy: string, n: number): Row[] =>
     Array.from({ length: n }, (_, i) => {
       const k = `${yy}-${String(i + 1).padStart(2, '0')}`;
-      const inc = incomeForMonth(k, incomes);
       const sp = expenses
         .filter((e) => monthKey(e.date) === k)
         .reduce((a, e) => a + e.amount, 0);
-      const out = sp + emiForMonth(k, emis);
-      // lent/repaid flows count in their entry month — same rule as
-      // the home "Left this month" figure
-      const lent =
-        lents
-          .filter((l) => !l.borrowed && monthKey(l.date) === k)
-          .reduce((a, l) => a + l.amount, 0) -
-        lents
-          .filter((l) => !l.borrowed)
-          .flatMap((l) => l.repaid)
-          .filter((r) => monthKey(r.date) === k)
-          .reduce((a, r) => a + r.amount, 0);
-      return { k, inc, out, sv: inc - out - lent };
+      // every cash flow lands in its entry month, so Left = In − Out
+      const lentOut = lents
+        .filter((l) => !l.borrowed && monthKey(l.date) === k)
+        .reduce((a, l) => a + l.amount, 0);
+      const lentIn = lents
+        .filter((l) => !l.borrowed)
+        .flatMap((l) => l.repaid)
+        .filter((r) => monthKey(r.date) === k)
+        .reduce((a, r) => a + r.amount, 0);
+      const borrIn = lents
+        .filter((l) => l.borrowed && monthKey(l.date) === k)
+        .reduce((a, l) => a + l.amount, 0);
+      const borrOut = lents
+        .filter((l) => l.borrowed)
+        .flatMap((l) => l.repaid)
+        .filter((r) => monthKey(r.date) === k)
+        .reduce((a, r) => a + r.amount, 0);
+      const inc = incomeForMonth(k, incomes) + lentIn + borrIn;
+      const out = sp + emiForMonth(k, emis) + lentOut + borrOut;
+      return { k, inc, out, sv: inc - out };
     });
 
   const rows = useMemo(
@@ -123,21 +129,21 @@ export default function Yearly() {
             className={y === selYear ? 'ct-btn active' : 'ct-btn'}
             onClick={() => setSelYear(y)}
           >
-            {y}
+            {y === curYear ? `${y} *` : y}
           </button>
         ))}
       </div>
 
       <div className="stats stats-3">
         <div className="card stat">
-          <span className="stat-label">Income</span>
+          <span className="stat-label">In · incl. lends/borrows</span>
           <span className="stat-value" style={{ color: '#2563eb' }}>
             {fmtCompact(tot.inc, c)}
             {yoySub(tot.inc, prevTot.inc)}
           </span>
         </div>
         <div className="card stat">
-          <span className="stat-label">Spent + EMI</span>
+          <span className="stat-label">Out · incl. lent/repaid</span>
           <span className="stat-value" style={{ color: '#0d9488' }}>
             {fmtCompact(tot.out, c)}
             {yoySub(tot.out, prevTot.out)}
@@ -202,15 +208,18 @@ export default function Yearly() {
           </span>
         </div>
         {rows.map((r, i) => {
-          const p = rows[i - 1];
+          // Jan compares against Dec of the previous year
+          const p = i > 0 ? rows[i - 1] : prevRows[11];
           const d =
-            p && (p.inc > 0 || p.out > 0) ? r.sv - p.sv : null;
+            p && (p.inc > 0 || p.out > 0 || r.inc > 0 || r.out > 0)
+              ? r.sv - p.sv
+              : null;
           return (
           <div className={r.inc || r.out ? 'row' : 'row yr-dim'} key={r.k}>
             <div className="row-main">
               <span className="row-note">
                 {monthShort(r.k)}
-                {r.k === cur && ' · now'}
+                {r.k === cur && ' *'}
               </span>
             </div>
             <span className="yr-nums">
@@ -237,7 +246,9 @@ export default function Yearly() {
               >
                 {d === null
                   ? '—'
-                  : `${d >= 0 ? '▲' : '▼'}${fmtCompact(Math.abs(d), c)}`}
+                  : d === 0
+                    ? fmtCompact(0, c)
+                    : `${d > 0 ? '▲' : '▼'}${fmtCompact(Math.abs(d), c)}`}
               </span>
             </span>
             {withData.length > 1 && r === best && (

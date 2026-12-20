@@ -15,6 +15,8 @@ import {
   monthLabel,
   monthShort,
   monthsUntil,
+  netBorrMonth,
+  netLentMonth,
   shiftMonth,
   todayISO,
 } from '../utils';
@@ -38,7 +40,13 @@ const VIEW_META: Record<View, { title: string; empty: string }> = {
   savings: { title: 'Savings split', empty: 'Nothing saved yet.' },
 };
 
-export default function Dashboard({ sugs }: { sugs: Suggestion[] }) {
+export default function Dashboard({
+  sugs,
+  onOpenLedger,
+}: {
+  sugs: Suggestion[];
+  onOpenLedger: (s: 'lent' | 'borrow') => void;
+}) {
   const {
     expenses,
     incomes,
@@ -76,18 +84,15 @@ export default function Dashboard({ sugs }: { sugs: Suggestion[] }) {
   // only EMIs already debited (or marked paid) count against this month
   const emiDue = emiForMonth(month, emis);
   const netLent = useMemo(
-    () =>
-      lents
-        .filter((l) => !l.borrowed && monthKey(l.date) === month)
-        .reduce((a, l) => a + l.amount, 0) -
-      lents
-        .filter((l) => !l.borrowed)
-        .flatMap((l) => l.repaid)
-        .filter((r) => monthKey(r.date) === month)
-        .reduce((a, r) => a + r.amount, 0),
+    () => netLentMonth(month, lents),
     [lents, month]
   );
-  const estMonth = income - spent - emiDue - netLent;
+  // borrowed money tops up what's spendable — net of repayments made
+  const netBorr = useMemo(
+    () => netBorrMonth(month, lents),
+    [lents, month]
+  );
+  const estMonth = income + netBorr - spent - emiDue - netLent;
   // previous month's leftover → real MoM delta
   const prev = shiftMonth(month, -1);
   const prevLeft = useMemo(() => {
@@ -96,16 +101,13 @@ export default function Dashboard({ sugs }: { sugs: Suggestion[] }) {
       .filter((e) => monthKey(e.date) === prev)
       .reduce((a, e) => a + e.amount, 0);
     const em = emiForMonth(prev, emis);
-    const nl =
-      lents
-        .filter((l) => !l.borrowed && monthKey(l.date) === prev)
-        .reduce((a, l) => a + l.amount, 0) -
-      lents
-        .filter((l) => !l.borrowed)
-        .flatMap((l) => l.repaid)
-        .filter((r) => monthKey(r.date) === prev)
-        .reduce((a, r) => a + r.amount, 0);
-    return inc - sp - em - nl;
+    return (
+      inc +
+      netBorrMonth(prev, lents) -
+      sp -
+      em -
+      netLentMonth(prev, lents)
+    );
   }, [expenses, incomes, emis, lents, prev]);
   // banked savings: this month's leftover compounds with all prior months
   const firstKey = useMemo(
@@ -123,7 +125,8 @@ export default function Dashboard({ sugs }: { sugs: Suggestion[] }) {
     () => bankedSavings(expenses, incomes, emis, lents, month),
     [expenses, incomes, emis, lents, month]
   );
-  const rate = income > 0 ? (estMonth / income) * 100 : null;
+  const rate =
+    income + netBorr > 0 ? (estMonth / (income + netBorr)) * 100 : null;
   const momDelta = firstKey < month ? estMonth - prevLeft : null;
 
   const slice = (entries: [string, number][]): Slice[] =>
@@ -142,6 +145,8 @@ export default function Dashboard({ sugs }: { sugs: Suggestion[] }) {
     return m;
   }, [monthExp]);
   const spentSlices = slice([...byCat.entries()]);
+  if (netLent > 0)
+    spentSlices.push({ label: 'Lent', value: netLent, color: '#d97706' });
 
   const emiSlices = activeEmis
     .filter((e) => emiDueInMonth(e, month))
@@ -162,6 +167,12 @@ export default function Dashboard({ sugs }: { sugs: Suggestion[] }) {
     : income > 0
       ? [{ label: 'Default income', value: income, color: PALETTE[0] }]
       : [];
+  if (netBorr > 0)
+    incomeSlices.push({
+      label: 'Borrowed',
+      value: netBorr,
+      color: '#8b5cf6',
+    });
 
   const fundedGoals = goals.filter((g) => g.savedAmount > 0);
   const goalTotal = fundedGoals.reduce((a, g) => a + g.savedAmount, 0);
@@ -189,12 +200,15 @@ export default function Dashboard({ sugs }: { sugs: Suggestion[] }) {
     savingsSlices.push({ label: 'Banked', value: est, color: '#16a34a' });
 
   const allSlices: Slice[] = [];
-  if (spent > 0) allSlices.push({ label: 'Expenses', value: spent, color: '#0d9488' });
+  if (spent + netLent > 0)
+    allSlices.push({
+      label: 'Expenses',
+      value: spent + netLent,
+      color: '#0d9488',
+    });
   if (emiDue > 0)
     allSlices.push({ label: 'EMIs', value: emiDue, color: '#64748b' });
-  if (netLent > 0)
-    allSlices.push({ label: 'Lent', value: netLent, color: '#d97706' });
-  if (income > 0 && estMonth > 0)
+  if (income + netBorr > 0 && estMonth > 0)
     allSlices.push({ label: 'Savings', value: estMonth, color: '#16a34a' });
 
   const views: Record<View, { slices: Slice[]; center: string }> = {
@@ -202,9 +216,15 @@ export default function Dashboard({ sugs }: { sugs: Suggestion[] }) {
       slices: allSlices,
       center: rate !== null ? `${rate.toFixed(0)}% saved` : 'This month',
     },
-    spent: { slices: spentSlices, center: fmtCompact(spent, c) },
+    spent: {
+      slices: spentSlices,
+      center: fmtCompact(spent + netLent, c),
+    },
     emis: { slices: emiSlices, center: `${fmtCompact(emiDue, c)} due` },
-    income: { slices: incomeSlices, center: fmtCompact(income, c) },
+    income: {
+      slices: incomeSlices,
+      center: fmtCompact(income + netBorr, c),
+    },
     savings: {
       slices: savingsSlices,
       center: fmtCompact(Math.max(est, 0), c),
@@ -229,25 +249,20 @@ export default function Dashboard({ sugs }: { sugs: Suggestion[] }) {
           .reduce((a, e) => a + e.amount, 0);
         const em = emiForMonth(k, emis);
         const inc = incomeForMonth(k, incomes);
-        const lent =
-          lents
-            .filter((l) => !l.borrowed && monthKey(l.date) === k)
-            .reduce((a, l) => a + l.amount, 0) -
-          lents
-            .filter((l) => !l.borrowed)
-            .flatMap((l) => l.repaid)
-            .filter((r) => monthKey(r.date) === k)
-            .reduce((a, r) => a + r.amount, 0);
-        const sv = Math.max(inc - sp - em - lent, 0);
+        const lent = netLentMonth(k, lents);
+        const borr = netBorrMonth(k, lents);
+        const sv = Math.max(inc + borr - sp - em - lent, 0);
         return {
           k,
-          total: sp + em + sv,
+          total: sp + em + sv + lent,
           inc,
+          borr,
+          lent,
           // render order top → bottom
           segs: [
             { label: 'Savings', value: sv, color: '#16a34a' },
             { label: 'EMIs', value: em, color: '#64748b' },
-            { label: 'Expenses', value: sp, color: '#0d9488' },
+            { label: 'Expenses', value: sp + lent, color: '#0d9488' },
           ],
         };
       }),
@@ -306,10 +321,12 @@ export default function Dashboard({ sugs }: { sugs: Suggestion[] }) {
       totals.set(label, (totals.get(label) ?? 0) + v);
     };
     trend.forEach((t, i) => {
-      if (view === 'spent')
+      if (view === 'spent') {
         expenses
           .filter((e) => monthKey(e.date) === t.k)
           .forEach((e) => add(e.category, i, e.amount));
+        add('Lent', i, t.lent);
+      }
       else if (view === 'emis')
         emis
           .filter((e) => emiDueInMonth(e, t.k))
@@ -318,6 +335,7 @@ export default function Dashboard({ sugs }: { sugs: Suggestion[] }) {
         const incs = incomes.filter((x) => monthKey(x.date) === t.k);
         if (incs.length) incs.forEach((x) => add(x.source, i, x.amount));
         else add('Default income', i, t.inc);
+        add('Borrowed', i, t.borr);
       } else {
         goals.forEach((g) =>
           (g.history ?? [])
@@ -352,7 +370,7 @@ export default function Dashboard({ sugs }: { sugs: Suggestion[] }) {
           vals: trend.map(
             (t) =>
               (view === 'income'
-                ? t.inc
+                ? t.inc + t.borr
                 : (t.segs.find((s) => s.label === SEL_LABEL[view])?.value ?? 0))
           ),
         },
@@ -363,7 +381,7 @@ export default function Dashboard({ sugs }: { sugs: Suggestion[] }) {
     ...s,
     vals: trend.map((t) =>
       s.label === 'Income'
-        ? t.inc
+        ? t.inc + t.borr
         : (t.segs.find((g) => g.label === s.label)?.value ?? 0)
     ),
   }));
@@ -457,15 +475,50 @@ export default function Dashboard({ sugs }: { sugs: Suggestion[] }) {
           'income',
           'Income',
           <>
-            {income ? fmtMoney(income, c) : '—'}
+            {income + netBorr > 0
+              ? fmtMoney(income + netBorr, c)
+              : '—'}
             {monthInc.length > 0 && (
-              <small className="stat-sub">
-                {monthInc.length} entr{monthInc.length === 1 ? 'y' : 'ies'}
+              <small
+                className="stat-sub"
+                style={{ display: 'inline' }}
+              >
+                {' '}
+                · {monthInc.length} entr
+                {monthInc.length === 1 ? 'y' : 'ies'}
+              </small>
+            )}
+            {netBorr > 0 && (
+              <small
+                className="stat-sub stat-link"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenLedger('borrow');
+                }}
+              >
+                +{fmtCompact(netBorr, c)} borrowed ›
               </small>
             )}
           </>
         )}
-        {statBtn('spent', 'Expenses', fmtMoney(spent, c))}
+        {statBtn(
+          'spent',
+          'Expenses',
+          <>
+            {fmtMoney(spent + netLent, c)}
+            {netLent > 0 && (
+              <small
+                className="stat-sub stat-link"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenLedger('lent');
+                }}
+              >
+                +{fmtCompact(netLent, c)} lent out ›
+              </small>
+            )}
+          </>
+        )}
         {statBtn(
           'emis',
           'EMI paid / month',
@@ -487,7 +540,7 @@ export default function Dashboard({ sugs }: { sugs: Suggestion[] }) {
               color: estMonth < 0 ? 'var(--danger)' : 'var(--good)',
             }}
           >
-            {income ? fmtMoney(estMonth, c) : '—'}
+            {income + netBorr ? fmtMoney(estMonth, c) : '—'}
             <small className="stat-sub">
               {savingsSubs.map((s, i) => (
                 <span key={i}>
@@ -500,7 +553,7 @@ export default function Dashboard({ sugs }: { sugs: Suggestion[] }) {
         )}
       </div>
 
-      {income > 0 &&
+      {income + netBorr > 0 &&
         (() => {
           const daysLeft =
             daysInMonth(month) - new Date().getDate() + 1;
@@ -510,7 +563,7 @@ export default function Dashboard({ sugs }: { sugs: Suggestion[] }) {
           );
           // vs a day's fair share of income: very low → red,
           // near the line → green, comfortably above → blue
-          const dayShare = income / daysInMonth(month);
+          const dayShare = (income + netBorr) / daysInMonth(month);
           const tone =
             perDay < dayShare * 0.5
               ? 'var(--danger)'

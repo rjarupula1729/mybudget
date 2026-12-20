@@ -244,6 +244,11 @@ main {
   color: var(--muted);
 }
 
+.stat-link {
+  cursor: pointer;
+  text-decoration: underline dotted;
+}
+
 /* forms */
 .form {
   display: flex;

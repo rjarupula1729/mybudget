@@ -65,6 +65,7 @@ export interface Lent {
     note?: string; // cash confirmation text, e.g. 'hand-to-hand'
   }[]; // partial repayments
   borrowed?: boolean; // true = money you took from person (you owe them)
+  mode?: 'cash' | 'online'; // how the principal moved — given (lent) / received (borrowed)
   rate?: number; // annual interest % — set = lend-by-interest (6mo follow-ups), unset = friendly loan (15d)
   proof?: string; // data URL — proof image, downscaled
 }

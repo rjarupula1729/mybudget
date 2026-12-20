@@ -202,7 +202,15 @@ export default function App() {
         </>
       )}
       <main>
-        {tab === 'dashboard' && <Dashboard sugs={allSugs} />}
+        {tab === 'dashboard' && (
+          <Dashboard
+            sugs={allSugs}
+            onOpenLedger={(s) => {
+              setTab('emis');
+              setEmiSect(s);
+            }}
+          />
+        )}
         {tab === 'income' && <Income />}
         {tab === 'expenses' && (
           <Expenses sharedSms={init.shared} quickAdd={init.quick} />

@@ -38,6 +38,7 @@ export default function Borrowed() {
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState(todayISO());
   const [rate, setRate] = useState('');
+  const [payMode, setPayMode] = useState<'cash' | 'online' | null>(null);
   const [repayFor, setRepayFor] = useState<string | null>(null);
   const [repayAmt, setRepayAmt] = useState('');
   const [repayMode, setRepayMode] = useState<'cash' | 'online' | null>(
@@ -100,19 +101,21 @@ export default function Borrowed() {
     ev.preventDefault();
     const amt = parseFloat(amount);
     const r = parseFloat(rate);
-    if (!person.trim() || !amt || amt <= 0 || !date) return;
+    if (!person.trim() || !amt || amt <= 0 || !date || !payMode) return;
     addLent({
       person: person.trim(),
       amount: amt,
       date,
       note: '',
       borrowed: true,
+      mode: payMode,
       rate: !isNaN(r) && r > 0 ? r : undefined,
     });
     setPerson('');
     setAmount('');
     setDate(todayISO());
     setRate('');
+    setPayMode(null);
     setAddOpen(false);
   };
 
@@ -138,6 +141,8 @@ export default function Borrowed() {
           p.settled += 1;
         }
         if ((l.rate ?? 0) > 0) p.hasRate = true;
+        if (l.mode === 'cash') p.cash = true;
+        if (l.mode === 'online') p.online = true;
         for (const r of l.repaid) {
           if (r.mode === 'cash') p.cash = true;
           if (r.mode === 'online') p.online = true;
@@ -195,6 +200,7 @@ export default function Borrowed() {
     const rows: [string, string][] = [
       ['Took', fmtMoney(l.amount, c)],
       ['On', l.date],
+      ...(l.mode ? ([['Via', l.mode]] as [string, string][]) : []),
       [l.rate ? 'Rate' : 'Type', l.rate ? `${l.rate}%/yr` : 'friendly'],
       ...(l.note ? ([['Note', l.note]] as [string, string][]) : []),
       ...l.repaid.map(
@@ -359,8 +365,27 @@ export default function Borrowed() {
             onChange={(e) => setRate(e.target.value)}
             aria-label="Interest rate per year"
           />
+          <div className="chart-toggle">
+            <span className="muted small" style={{ alignSelf: 'center' }}>
+              Received via
+            </span>
+            {(['cash', 'online'] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                className={`ct-btn${payMode === m ? ' active' : ''}`}
+                onClick={() => setPayMode(m)}
+              >
+                {m === 'cash' ? '💵 Cash' : '📱 Online'}
+              </button>
+            ))}
+          </div>
           <div className="btn-row">
-            <button className="btn mini" type="submit">
+            <button
+              className="btn mini"
+              type="submit"
+              disabled={!payMode}
+            >
               Add borrowed
             </button>
             <button
@@ -519,6 +544,7 @@ export default function Borrowed() {
                   {(l.rate ?? 0) > 0
                     ? ` · @${l.rate}%/yr`
                     : ' · friendly'}
+                  {l.mode ? ` · ${l.mode}` : ''}
                 </div>
               </div>
               <div className="emi-right">
@@ -785,6 +811,7 @@ export default function Borrowed() {
                   <div>
                     took {l.date} ·{' '}
                     {l.rate ? `@${l.rate}%/yr` : 'friendly'}
+                    {l.mode ? ` · ${l.mode}` : ''}
                     {l.note ? ` · ${l.note}` : ''}
                     {l.proof ? (
                       <img

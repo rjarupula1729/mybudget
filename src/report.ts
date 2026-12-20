@@ -9,6 +9,8 @@ import {
   monthLabel,
   monthShort,
   monthsUntil,
+  netBorrMonth,
+  netLentMonth,
   ordinalNum,
 } from './utils';
 
@@ -88,20 +90,25 @@ export function downloadLedgerPdf(
   const spent = expenses.reduce((a, e) => a + e.amount, 0);
   let income: number;
   let emiPaid: number;
+  let lentNet = 0;
+  let borrNet = 0;
   if (scope === 'month') {
     income = incomeForMonth(cur, data.incomes);
     emiPaid = emiForMonth(cur, data.emis);
+    lentNet = netLentMonth(cur, data.lents ?? []);
+    borrNet = netBorrMonth(cur, data.lents ?? []);
   } else {
     const elapsed = Number(cur.slice(5, 7)); // months elapsed this year
     income = incomes.reduce((a, i) => a + i.amount, 0);
     emiPaid = 0;
-    for (let mm = 1; mm <= elapsed; mm++)
-      emiPaid += emiForMonth(
-        `${year}-${String(mm).padStart(2, '0')}`,
-        data.emis
-      );
+    for (let mm = 1; mm <= elapsed; mm++) {
+      const k = `${year}-${String(mm).padStart(2, '0')}`;
+      emiPaid += emiForMonth(k, data.emis);
+      lentNet += netLentMonth(k, data.lents ?? []);
+      borrNet += netBorrMonth(k, data.lents ?? []);
+    }
   }
-  const est = income - spent - emiPaid;
+  const est = income + borrNet - spent - lentNet - emiPaid;
 
   doc.setFontSize(18);
   doc.setTextColor(...INK);
@@ -119,7 +126,9 @@ export function downloadLedgerPdf(
     head: [
       [`Income (${periodLabel})`, 'Expenses', 'EMIs', 'Savings'],
     ],
-    body: [[m(income), m(spent), m(emiPaid), m(est)]],
+    body: [
+      [m(income + borrNet), m(spent + lentNet), m(emiPaid), m(est)],
+    ],
     theme: 'grid',
     headStyles: { fillColor: TEAL },
   });
@@ -160,10 +169,13 @@ export function downloadLedgerPdf(
       const e = data.expenses
         .filter((x) => x.date.startsWith(k))
         .reduce((a, x) => a + x.amount, 0);
-      const inc = incomeForMonth(k, data.incomes);
+      const inc =
+        incomeForMonth(k, data.incomes) +
+        netBorrMonth(k, data.lents ?? []);
       const em = emiForMonth(k, data.emis);
-      const sv = inc - e - em;
-      rows.push([monthShort(k), m(inc), m(e), m(em), m(sv)]);
+      const out = e + netLentMonth(k, data.lents ?? []);
+      const sv = inc - out - em;
+      rows.push([monthShort(k), m(inc), m(out), m(em), m(sv)]);
     }
     table(['Month', 'Income', 'Expenses', 'EMIs', 'Savings'], rows);
   }

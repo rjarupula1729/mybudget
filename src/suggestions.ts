@@ -7,6 +7,8 @@ import {
   incomeForMonth,
   monthKey,
   monthsUntil,
+  netBorrMonth,
+  netLentMonth,
   nextDebitIso,
   ordinalNum,
   shiftMonth,
@@ -135,21 +137,13 @@ export function buildSuggestions(
       text: `Spending is down ${Math.round((1 - curTotal / prevTotal) * 100)}% vs last month. Keep it up.`,
     });
 
-  if (income > 0) {
-    // net lent this month — money out minus repayments in (matches
-    // the dashboard's Left-this-month figure)
-    const netLent =
-      lents
-        .filter((l) => !l.borrowed && monthKey(l.date) === cur)
-        .reduce((a, l) => a + l.amount, 0) -
-      lents
-        .filter((l) => !l.borrowed)
-        .flatMap((l) => l.repaid)
-        .filter((r) => monthKey(r.date) === cur)
-        .reduce((a, r) => a + r.amount, 0);
+  // the spendable pool = income + net borrowed — matches the dashboard
+  const pool = income + netBorrMonth(cur, lents);
+  if (pool > 0) {
+    const netLent = netLentMonth(cur, lents);
     const outflow = curTotal + emiDue + netLent;
-    const saved = income - outflow;
-    const rate = (saved / income) * 100;
+    const saved = pool - outflow;
+    const rate = (saved / pool) * 100;
     if (saved < 0)
       s.push({
         level: 'danger',
@@ -157,7 +151,7 @@ export function buildSuggestions(
         text: `This month's outflow (${fmtMoney(outflow, c)}) exceeds your income by ${fmtMoney(-saved, c)}.`,
       });
     else if (rate < settings.savingsTargetPct) {
-      const cut = (income * settings.savingsTargetPct) / 100 - saved;
+      const cut = (pool * settings.savingsTargetPct) / 100 - saved;
       s.push({
         level: 'warn',
         tab: 'dashboard',
@@ -171,7 +165,7 @@ export function buildSuggestions(
       });
 
     if (emiTotal > 0) {
-      const burden = (emiTotal / income) * 100;
+      const burden = (emiTotal / pool) * 100;
       if (burden > 50)
         s.push({
           level: 'danger',
@@ -211,7 +205,7 @@ export function buildSuggestions(
     const need =
       saved < 0
         ? -saved
-        : outflow - (income * (100 - settings.savingsTargetPct)) / 100;
+        : outflow - (pool * (100 - settings.savingsTargetPct)) / 100;
     if (need > 0 && disc.length) {
       const discTotal = disc.reduce((a, [, v]) => a + v, 0);
       const [d1, d2] = disc;
@@ -229,8 +223,8 @@ export function buildSuggestions(
       });
     }
 
-    const needsPct = Math.round((needsTotal / income) * 100);
-    if (needsTotal > income * 0.55)
+    const needsPct = Math.round((needsTotal / pool) * 100);
+    if (needsTotal > pool * 0.55)
       s.push({
         level: 'warn',
         tab: 'dashboard',
@@ -240,7 +234,7 @@ export function buildSuggestions(
       s.push({
         level: 'info',
         tab: 'dashboard',
-        text: `Income split: needs + EMIs ${needsPct}% (${fmtMoney(needsTotal, c)}) of ${fmtMoney(income, c)} — rest is wants + savings. Healthy line is ~50%.`,
+        text: `Income split: needs + EMIs ${needsPct}% (${fmtMoney(needsTotal, c)}) of ${fmtMoney(pool, c)} — rest is wants + savings. Healthy line is ~50%.`,
       });
   }
 
