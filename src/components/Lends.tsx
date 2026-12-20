@@ -321,8 +321,11 @@ export default function Lends() {
           </div>
 
           <div className="btn-row">
-            <button className="btn mini" onClick={() => setAddOpen(true)}>
-              + Add lent
+            <button
+              className="btn mini"
+              onClick={() => setAddOpen((o) => !o)}
+            >
+              {addOpen ? '− Add lent' : '+ Add lent'}
             </button>
           </div>
         </>
@@ -473,10 +476,10 @@ export default function Lends() {
               className="btn mini"
               onClick={() => {
                 setPerson(personView);
-                setAddOpen(true);
+                setAddOpen((o) => !o);
               }}
             >
-              + Add for {personView}
+              {addOpen ? '−' : '+'} Add for {personView}
             </button>
             <button className="btn mini" onClick={shareStatement}>
               Share

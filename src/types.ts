@@ -20,6 +20,14 @@ export interface Emi {
   date: string; // ISO yyyy-mm-dd — EMI debit date / first EMI
   endDate?: string; // ISO yyyy-mm-dd — last payment, if known
   paidMonths?: string[]; // 'yyyy-mm' keys the user marked as paid
+  paidDetails?: Record<
+    string,
+    {
+      mode?: 'cash' | 'online';
+      proof?: string; // data URL — online payment screenshot/memo
+      note?: string; // cash confirmation text
+    }
+  >; // per-month payment info, keyed 'yyyy-mm'
   proof?: string; // data URL — proof-of-payment image, downscaled
 }
 

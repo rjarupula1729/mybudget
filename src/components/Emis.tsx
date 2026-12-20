@@ -4,6 +4,7 @@ import type { Emi } from '../types';
 import Borrowed from './Borrowed';
 import Lends from './Lends';
 import ProofView from './ProofView';
+import { shareDueImage } from '../shareCard';
 
 export type EmiSect = 'emi' | 'borrow' | 'lent';
 import {
@@ -18,6 +19,7 @@ import {
   monthsUntil,
   ordinalNum,
   todayISO,
+  waCard,
 } from '../utils';
 
 const isActive = (e: Emi) => !e.endDate || monthsUntil(e.endDate) > 0;
@@ -44,22 +46,53 @@ export default function Emis({
   const [date, setDate] = useState(todayISO());
   const [endDate, setEndDate] = useState('');
   const [logExpense, setLogExpense] = useState(false);
-  const [addOpen, setAddOpen] = useState(true);
-  const [proofFor, setProofFor] = useState<string | null>(null);
-  const [preview, setPreview] = useState<{ id: string; src: string } | null>(
+  const [addOpen, setAddOpen] = useState(false);
+  const [markFor, setMarkFor] = useState<string | null>(null);
+  const [markMode, setMarkMode] = useState<'cash' | 'online' | null>(
     null
   );
+  const [markProof, setMarkProof] = useState<string | null>(null);
+  const [markNote, setMarkNote] = useState('');
+  const [proofDest, setProofDest] = useState<'record' | 'mark'>(
+    'record'
+  );
+  const [proofFor, setProofFor] = useState<{
+    id: string;
+    month?: string;
+  } | null>(null);
+  const [preview, setPreview] = useState<{
+    src: string;
+    emiId?: string;
+    month?: string;
+  } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const onProofFile = async (f: File | undefined) => {
     if (!f || !proofFor) return;
     try {
       const url = await readImageFile(f);
-      updateEmi(proofFor, { proof: url });
+      if (proofDest === 'mark') {
+        setMarkProof(url);
+      } else if (proofFor.month) {
+        const e = emis.find((x) => x.id === proofFor.id);
+        if (e)
+          updateEmi(proofFor.id, {
+            paidDetails: {
+              ...e.paidDetails,
+              [proofFor.month]: {
+                ...e.paidDetails?.[proofFor.month],
+                proof: url,
+              },
+            },
+          });
+      } else {
+        updateEmi(proofFor.id, { proof: url });
+      }
     } catch {
       alert('Could not read that image.');
     }
     setProofFor(null);
+    setProofDest('record');
     if (fileRef.current) fileRef.current.value = '';
   };
 
@@ -122,6 +155,68 @@ export default function Emis({
     }
   };
 
+  const submitMark = (e: Emi) => {
+    updateEmi(e.id, {
+      paidMonths: [...(e.paidMonths ?? []), curM],
+      paidDetails: {
+        ...e.paidDetails,
+        [curM]: {
+          mode: markMode ?? undefined,
+          proof:
+            markMode === 'online' ? (markProof ?? undefined) : undefined,
+          note:
+            markMode === 'cash'
+              ? markNote.trim() || 'confirmed'
+              : undefined,
+        },
+      },
+    });
+    setMarkFor(null);
+    setMarkMode(null);
+    setMarkProof(null);
+    setMarkNote('');
+  };
+
+  const unmarkPaid = (e: Emi) => {
+    const pd = { ...e.paidDetails };
+    delete pd[curM];
+    updateEmi(e.id, {
+      paidMonths: (e.paidMonths ?? []).filter((m) => m !== curM),
+      paidDetails: pd,
+    });
+  };
+
+  const shareRecord = (e: Emi) => {
+    const paid = (e.paidMonths ?? []).length;
+    const title = `EMI — ${e.name.toUpperCase()}`;
+    const rows: [string, string][] = [
+      ['Monthly', fmtMoney(e.amount, c)],
+      ['Since', e.date],
+      ['Ends', e.endDate ?? 'ongoing'],
+      ...[...(e.paidMonths ?? [])].sort().map(
+        (m): [string, string] => [
+          ` ${monthLabel(m)}${e.paidDetails?.[m]?.mode ? ` · ${e.paidDetails[m]!.mode}` : ''}`,
+          fmtMoney(e.amount, c),
+        ]
+      ),
+    ];
+    const total: [string, string] = [
+      'PAID',
+      `${fmtMoney(e.amount * paid, c)} (${paid} mo)`,
+    ];
+    const note = `${paid} installment${paid === 1 ? '' : 's'} paid.`;
+    shareDueImage(
+      {
+        title,
+        rows,
+        total,
+        note,
+        fileName: `emi-${e.name.replace(/\s+/g, '-').toLowerCase()}.png`,
+      },
+      waCard(title, rows, total, note)
+    );
+  };
+
   return (
     <>
       <h2 className="page-title">Loans & dues</h2>
@@ -162,9 +257,19 @@ export default function Emis({
         </div>
       </div>
 
+      <div className="btn-row">
+        <button
+          className="btn mini"
+          onClick={() => setAddOpen((o) => !o)}
+        >
+          {addOpen ? '− Add EMI' : '+ Add EMI'}
+        </button>
+      </div>
+
+      {addOpen && (
       <details
         className="card collapse"
-        open={addOpen}
+        open
         onToggle={(e) => setAddOpen(e.currentTarget.open)}
       >
         <summary>
@@ -224,18 +329,17 @@ export default function Emis({
             <button className="btn mini" type="submit">
               {editingId ? 'Update EMI' : 'Add EMI'}
             </button>
-            {editingId && (
-              <button
-                type="button"
-                className="btn mini"
-                onClick={resetForm}
-              >
-                Cancel
-              </button>
-            )}
+            <button
+              type="button"
+              className="btn mini"
+              onClick={resetForm}
+            >
+              Cancel
+            </button>
           </div>
         </form>
       </details>
+      )}
 
       {active.length === 0 && finished.length === 0 && (
         <p className="muted center">No EMIs added yet.</p>
@@ -249,12 +353,7 @@ export default function Emis({
         );
         const isPaid = !!e.paidMonths?.includes(curM);
         const isDue = todayDay >= dueDay;
-        const togglePaid = () =>
-          updateEmi(e.id, {
-            paidMonths: isPaid
-              ? (e.paidMonths ?? []).filter((m) => m !== curM)
-              : [...(e.paidMonths ?? []), curM],
-          });
+        const paidHist = [...(e.paidMonths ?? [])].sort().reverse();
         const paidPct = e.endDate
           ? Math.min(
               100,
@@ -284,7 +383,9 @@ export default function Emis({
                 <button
                   className={`btn mini paid-pill${isPaid ? ' ok' : ''}`}
                   title={`Tap to ${isPaid ? 'unmark' : 'mark'} paid for ${monthLabel(curM)}`}
-                  onClick={togglePaid}
+                  onClick={() =>
+                    isPaid ? unmarkPaid(e) : setMarkFor(e.id)
+                  }
                 >
                   {isPaid
                     ? 'Paid ✓'
@@ -305,7 +406,8 @@ export default function Emis({
                 <button
                   className="btn icon"
                   onClick={() => {
-                    setProofFor(e.id);
+                    setProofDest('record');
+                    setProofFor({ id: e.id });
                     fileRef.current?.click();
                   }}
                   aria-label="Upload proof image"
@@ -334,7 +436,9 @@ export default function Emis({
                 className="proof-thumb"
                 src={e.proof}
                 alt="Proof"
-                onClick={() => setPreview({ id: e.id, src: e.proof! })}
+                onClick={() =>
+                  setPreview({ emiId: e.id, src: e.proof! })
+                }
               />
             )}
             {paidPct !== null && (
@@ -347,6 +451,136 @@ export default function Emis({
                 </div>
               </>
             )}
+            {markFor === e.id &&
+              (markMode === null ? (
+                <div className="btn-row">
+                  <span className="muted small">Paid via?</span>
+                  <button
+                    className="btn mini"
+                    onClick={() => setMarkMode('cash')}
+                  >
+                    💵 Cash
+                  </button>
+                  <button
+                    className="btn mini"
+                    onClick={() => setMarkMode('online')}
+                  >
+                    📱 Online
+                  </button>
+                  <button
+                    className="btn mini"
+                    onClick={() => setMarkFor(null)}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <div className="topup">
+                  <button className="btn" onClick={() => submitMark(e)}>
+                    Save
+                  </button>
+                  <button
+                    className="btn secondary"
+                    onClick={() => {
+                      setMarkFor(null);
+                      setMarkMode(null);
+                      setMarkProof(null);
+                      setMarkNote('');
+                    }}
+                  >
+                    Cancel
+                  </button>
+                  {markMode === 'online' && (
+                    <>
+                      <button
+                        className="btn mini"
+                        onClick={() => {
+                          setProofDest('mark');
+                          setProofFor({ id: e.id });
+                          fileRef.current?.click();
+                        }}
+                        title="Attach payment proof"
+                      >
+                        {markProof ? '✓ proof' : '📎 proof'}
+                      </button>
+                      {markProof && (
+                        <img
+                          className="proof-thumb"
+                          src={markProof}
+                          alt="Proof"
+                          onClick={() =>
+                            setPreview({ src: markProof })
+                          }
+                        />
+                      )}
+                    </>
+                  )}
+                  {markMode === 'cash' && (
+                    <input
+                      type="text"
+                      placeholder="Confirm note (e.g. hand-to-hand)"
+                      value={markNote}
+                      onChange={(ev) => setMarkNote(ev.target.value)}
+                    />
+                  )}
+                </div>
+              ))}
+            {paidHist.length > 0 && (
+              <details>
+                <summary
+                  className="muted small"
+                  style={{ cursor: 'pointer', listStyle: 'none' }}
+                >
+                  {paidHist.length} payment
+                  {paidHist.length === 1 ? '' : 's'} marked ▾
+                </summary>
+                <div className="muted small" style={{ marginTop: 4 }}>
+                  {paidHist.map((m) => {
+                    const d = e.paidDetails?.[m];
+                    return (
+                      <div key={m} style={{ marginTop: 2 }}>
+                        {monthLabel(m)} · {fmtMoney(e.amount, c)}
+                        {d?.mode ? ` · ${d.mode}` : ''}
+                        {d?.note ? ` · ${d.note}` : ''}
+                        {d?.proof ? (
+                          <img
+                            className="proof-thumb"
+                            style={{
+                              width: 34,
+                              height: 34,
+                              verticalAlign: 'middle',
+                              marginLeft: 6,
+                              marginTop: 0,
+                            }}
+                            src={d.proof}
+                            alt="Proof"
+                            onClick={() =>
+                              setPreview({
+                                emiId: e.id,
+                                month: m,
+                                src: d.proof!,
+                              })
+                            }
+                          />
+                        ) : (
+                          <button
+                            className="btn mini"
+                            title="Attach payment proof"
+                            onClick={() => {
+                              setProofDest('record');
+                              setProofFor({ id: e.id, month: m });
+                              fileRef.current?.click();
+                            }}
+                          >
+                            📎 payment proof
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </details>
+            )}
           </div>
         );
       })}
@@ -354,34 +588,108 @@ export default function Emis({
       {finished.length > 0 && (
         <div className="card">
           <h3>Completed</h3>
-          {finished.map((e) => (
-            <div className="row" key={e.id}>
-              <div className="row-main">
-                <span>
-                  {e.name}
-                  <small className="muted">
-                    {' '}
-                    ended {monthLabel(e.endDate!.slice(0, 7))}
-                  </small>
-                </span>
-              </div>
-              <span className="amt">{fmtMoney(e.amount, c)}/mo</span>
-              <button
-                className="btn icon"
-                onClick={() => startEdit(e)}
-                aria-label="Edit EMI"
-              >
-                ✎
-              </button>
-              <button
-                className="btn icon"
-                onClick={() => deleteEmi(e.id)}
-                aria-label="Delete EMI"
-              >
-                ×
-              </button>
+          {finished.map((e) => {
+            const hist = [...(e.paidMonths ?? [])].sort();
+            return (
+            <div className="row" key={e.id} style={{ display: 'block' }}>
+              <details>
+                <summary
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    cursor: 'pointer',
+                    listStyle: 'none',
+                  }}
+                >
+                  <div className="row-main">
+                    <span>
+                      {e.name}
+                      <small className="muted">
+                        {' '}
+                        ended {monthLabel(e.endDate!.slice(0, 7))} ·{' '}
+                        {hist.length} payment{hist.length === 1 ? '' : 's'}
+                      </small>
+                    </span>
+                  </div>
+                  <span className="amt">{fmtMoney(e.amount, c)}/mo</span>
+                  <button
+                    className="btn icon"
+                    onClick={(ev) => {
+                      ev.preventDefault();
+                      startEdit(e);
+                    }}
+                    aria-label="Edit EMI"
+                  >
+                    ✎
+                  </button>
+                  <button
+                    className="btn icon"
+                    onClick={(ev) => {
+                      ev.preventDefault();
+                      deleteEmi(e.id);
+                    }}
+                    aria-label="Delete EMI"
+                  >
+                    ×
+                  </button>
+                </summary>
+                <div className="muted small" style={{ marginTop: 6 }}>
+                  {hist.map((m) => {
+                    const d = e.paidDetails?.[m];
+                    return (
+                      <div key={m} style={{ marginTop: 2 }}>
+                        {monthLabel(m)} · {fmtMoney(e.amount, c)}
+                        {d?.mode ? ` · ${d.mode}` : ''}
+                        {d?.note ? ` · ${d.note}` : ''}
+                        {d?.proof ? (
+                          <img
+                            className="proof-thumb"
+                            style={{
+                              width: 34,
+                              height: 34,
+                              verticalAlign: 'middle',
+                              marginLeft: 6,
+                              marginTop: 0,
+                            }}
+                            src={d.proof}
+                            alt="Proof"
+                            onClick={() =>
+                              setPreview({
+                                emiId: e.id,
+                                month: m,
+                                src: d.proof!,
+                              })
+                            }
+                          />
+                        ) : (
+                          <button
+                            className="btn mini"
+                            title="Attach payment proof"
+                            onClick={() => {
+                              setProofDest('record');
+                              setProofFor({ id: e.id, month: m });
+                              fileRef.current?.click();
+                            }}
+                          >
+                            📎 payment proof
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="btn-row" style={{ marginTop: 8 }}>
+                  <button
+                    className="btn mini"
+                    onClick={() => shareRecord(e)}
+                  >
+                    Share details
+                  </button>
+                </div>
+              </details>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
         </>
@@ -401,10 +709,24 @@ export default function Emis({
         <ProofView
           src={preview.src}
           onClose={() => setPreview(null)}
-          onRemove={() => {
-            updateEmi(preview.id, { proof: undefined });
-            setPreview(null);
-          }}
+          onRemove={
+            preview.emiId !== undefined
+              ? () => {
+                  const emiId = preview.emiId!;
+                  const month = preview.month;
+                  const e = emis.find((x) => x.id === emiId);
+                  if (e && month) {
+                    const pd = { ...e.paidDetails };
+                    if (pd[month])
+                      pd[month] = { ...pd[month], proof: undefined };
+                    updateEmi(emiId, { paidDetails: pd });
+                  } else {
+                    updateEmi(emiId, { proof: undefined });
+                  }
+                  setPreview(null);
+                }
+              : undefined
+          }
         />
       )}
     </>

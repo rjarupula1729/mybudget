@@ -300,8 +300,11 @@ export default function Borrowed() {
           </div>
 
           <div className="btn-row">
-            <button className="btn mini" onClick={() => setAddOpen(true)}>
-              + Add borrowed
+            <button
+              className="btn mini"
+              onClick={() => setAddOpen((o) => !o)}
+            >
+              {addOpen ? '− Add borrowed' : '+ Add borrowed'}
             </button>
           </div>
         </>
@@ -450,10 +453,10 @@ export default function Borrowed() {
               className="btn mini"
               onClick={() => {
                 setPerson(personView);
-                setAddOpen(true);
+                setAddOpen((o) => !o);
               }}
             >
-              + Add for {personView}
+              {addOpen ? '−' : '+'} Add for {personView}
             </button>
             <button className="btn mini" onClick={shareStatement}>
               Share
