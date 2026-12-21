@@ -518,6 +518,27 @@ select:focus {
   white-space: nowrap;
 }
 
+.row-link {
+  cursor: pointer;
+  margin: 0 -6px;
+  padding: 8px 6px;
+  border-radius: 8px;
+}
+
+.row-link:active {
+  background: var(--soft-teal);
+}
+
+.amt-go {
+  color: var(--teal);
+  white-space: nowrap;
+}
+
+.due-late {
+  color: var(--danger);
+  font-weight: 600;
+}
+
 .chip {
   font-size: 10px;
   font-weight: 600;

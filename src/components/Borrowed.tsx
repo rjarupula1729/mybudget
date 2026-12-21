@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useBudget } from '../store';
 import type { Lent } from '../types';
 import {
@@ -24,7 +24,11 @@ function remindEvery(l: Lent): number {
 const outstanding = lentOutstanding;
 const daysSince = daysSinceISO;
 
-export default function Borrowed() {
+export default function Borrowed({
+  focus,
+}: {
+  focus?: { person: string; n: number } | null;
+}) {
   const {
     lents,
     addLent,
@@ -52,6 +56,10 @@ export default function Borrowed() {
   const [calcFor, setCalcFor] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [personView, setPersonView] = useState<string | null>(null);
+  // dashboard "Due this week" deep-link → open this person's detail
+  useEffect(() => {
+    if (focus?.person) setPersonView(focus.person);
+  }, [focus]);
   const [query, setQuery] = useState('');
   const [pFilter, setPFilter] = useState<
     'all' | 'due' | 'interest' | 'friendly' | 'cash' | 'online'

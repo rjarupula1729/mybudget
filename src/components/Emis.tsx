@@ -28,9 +28,11 @@ const isActive = (e: Emi) => !e.endDate || monthsUntil(e.endDate) > 0;
 export default function Emis({
   sect,
   onSect,
+  focusPerson,
 }: {
   sect: EmiSect;
   onSect: (s: EmiSect) => void;
+  focusPerson?: { person: string; n: number } | null;
 }) {
   const {
     emis,
@@ -708,8 +710,8 @@ export default function Emis({
         </>
       )}
 
-      {sect === 'borrow' && <Borrowed />}
-      {sect === 'lent' && <Lends />}
+      {sect === 'borrow' && <Borrowed focus={focusPerson} />}
+      {sect === 'lent' && <Lends focus={focusPerson} />}
 
       <input
         type="file"

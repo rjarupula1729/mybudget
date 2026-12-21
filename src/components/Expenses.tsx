@@ -88,7 +88,12 @@ export default function Expenses({
   const catTotals = new Map<string, number>();
   for (const e of monthExp)
     catTotals.set(e.category, (catTotals.get(e.category) ?? 0) + e.amount);
-  const catRows = [...catTotals.entries()].sort((a, b) => b[1] - a[1]);
+  const catRows = [...catTotals.entries()];
+  // untouched budgets still get a meter — an empty bar is information too
+  for (const cat of Object.keys(settings.budgets))
+    if (settings.budgets[cat] && !catTotals.has(cat))
+      catRows.push([cat, 0]);
+  catRows.sort((a, b) => b[1] - a[1]);
   const maxCat = catRows.length ? catRows[0][1] : 0;
   // budget pacing: how far into the shown month we are (past months = done)
   const isCurMonth = month === currentMonthKey();

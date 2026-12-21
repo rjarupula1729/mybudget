@@ -6,6 +6,7 @@ import {
   bankedSavings,
   currentMonthKey,
   daysInMonth,
+  daysUntil,
   emiDueInMonth,
   emiForMonth,
   fmtCompact,
@@ -17,6 +18,7 @@ import {
   monthsUntil,
   netBorrMonth,
   netLentMonth,
+  nextDebitIso,
   shiftMonth,
   todayISO,
 } from '../utils';
@@ -39,12 +41,21 @@ const VIEW_META: Record<View, { title: string; empty: string }> = {
   savings: { title: 'Savings split', empty: 'Nothing saved yet.' },
 };
 
+export interface DueNav {
+  tab: 'emis' | 'expenses';
+  sect?: 'emi' | 'lent' | 'borrow';
+  targetId?: string;
+  person?: string;
+}
+
 export default function Dashboard({
   sugs,
   onOpenLedger,
+  onOpenDue,
 }: {
   sugs: Suggestion[];
   onOpenLedger: (s: 'lent' | 'borrow') => void;
+  onOpenDue: (n: DueNav) => void;
 }) {
   const {
     expenses,
@@ -52,6 +63,7 @@ export default function Dashboard({
     emis,
     goals,
     lents,
+    recurring,
     settings,
     addGoal,
     updateGoal,
@@ -147,6 +159,148 @@ export default function Dashboard({
     income + netBorr > 0 ? (estMonth / (income + netBorr)) * 100 : null;
   const momDelta =
     firstKey < month ? freeMonth - (prevLeft - goalAddIn(prev)) : null;
+
+  // money events landing in the next 7 days — EMI debits, recurring
+  // rules, lend/borrow follow-ups
+  const dueSoon = useMemo(() => {
+    const items: {
+      label: string;
+      amt: number;
+      when: string;
+      d: number;
+      late?: boolean;
+      go: DueNav;
+    }[] = [];
+    const tag = (d: number) =>
+      d === 0 ? 'today' : d === 1 ? 'tomorrow' : `in ${d}d`;
+    for (const e of activeEmis) {
+      const day = new Date(e.date + 'T00:00:00').getDate();
+      // latest debit already due but unmarked → overdue nag until paid
+      let overdue: string | null = null;
+      for (
+        let m = month;
+        m >= monthKey(e.date);
+        m = shiftMonth(m, -1)
+      ) {
+        if (e.paidMonths?.includes(m)) continue;
+        const iso = `${m}-${String(
+          Math.min(day, daysInMonth(m))
+        ).padStart(2, '0')}`;
+        if (iso <= todayISO()) {
+          overdue = iso;
+          break;
+        }
+      }
+      if (overdue) {
+        const ago = -daysUntil(overdue);
+        items.push({
+          label: `${e.name} EMI`,
+          amt: e.amount,
+          when: ago === 0 ? 'today' : `${ago}d overdue`,
+          d: -ago,
+          late: ago > 0,
+          go: { tab: 'emis', sect: 'emi', targetId: `emi-${e.id}` },
+        });
+        continue;
+      }
+      const nxt = nextDebitIso(day);
+      if (e.paidMonths?.includes(monthKey(nxt))) continue;
+      const d = daysUntil(nxt);
+      if (d <= 7)
+        items.push({
+          label: `${e.name} EMI`,
+          amt: e.amount,
+          when: tag(d),
+          d,
+          go: { tab: 'emis', sect: 'emi', targetId: `emi-${e.id}` },
+        });
+    }
+    for (const r of recurring) {
+      // an EMI's "repeat monthly" rule echoes the same debit — the EMI
+      // row already covers it (name + amount match)
+      if (
+        r.kind === 'expense' &&
+        activeEmis.some(
+          (e) =>
+            e.name.trim().toLowerCase() ===
+              r.label.trim().toLowerCase() && e.amount === r.amount
+        )
+      )
+        continue;
+      const d = daysUntil(nextDebitIso(r.dayOfMonth));
+      if (d <= 7)
+        items.push({
+          label: `${r.label} · ${r.kind === 'income' ? 'income' : 'auto'}`,
+          amt: r.amount,
+          when: tag(d),
+          d,
+          go: { tab: 'expenses' },
+        });
+    }
+    for (const l of lents) {
+      const pending =
+        l.amount - l.repaid.reduce((a, r2) => a + r2.amount, 0);
+      if (pending <= 0) continue;
+      const days = Math.floor(
+        (Date.now() - new Date(l.date + 'T00:00:00').getTime()) /
+          86_400_000
+      );
+      // friendly loans ping every 15d, interest loans every ~6mo —
+      // same cadence as the card badge (remindEvery)
+      const period = (l.rate ?? 0) > 0 ? 180 : 15;
+      const go: DueNav = {
+        tab: 'emis',
+        sect: l.borrowed ? 'borrow' : 'lent',
+        person: l.person,
+        targetId: `lent-${l.id}`,
+      };
+      const lbl = l.borrowed
+        ? `Repay ${l.person}`
+        : `${l.person} follow-up`;
+      if (days >= period) {
+        // a ping point passed and it's still unpaid — stays till settled
+        const ago = days % period;
+        items.push({
+          label: lbl,
+          amt: pending,
+          when: ago === 0 ? 'today' : `${ago}d overdue`,
+          d: -ago,
+          late: ago > 0,
+          go,
+        });
+      } else {
+        const d = period - days;
+        if (d <= 7)
+          items.push({
+            label: lbl,
+            amt: pending,
+            when: tag(d),
+            d,
+            go,
+          });
+      }
+    }
+    return items.sort((a, b) => a.d - b.d);
+  }, [activeEmis, recurring, lents, month]);
+
+  // days in a row ending yesterday under a day's fair share of income —
+  // today's spend is still incomplete so it can't break the streak
+  const streak = useMemo(() => {
+    if (income + netBorr <= 0) return 0;
+    const share = (income + netBorr) / daysInMonth(month);
+    const byDay = new Map<string, number>();
+    for (const e of monthExp) {
+      if (e.note === 'EMI') continue; // EMI debits would break it unfairly
+      byDay.set(e.date, (byDay.get(e.date) ?? 0) + e.amount);
+    }
+    let n = 0;
+    for (let d = new Date().getDate() - 1; d >= 1; d--) {
+      const iso = `${month}-${String(d).padStart(2, '0')}`;
+      if ((byDay.get(iso) ?? 0) <= share) n++;
+      else break;
+    }
+    return n;
+  }, [monthExp, income, netBorr, month]);
 
   const slice = (entries: [string, number][]): Slice[] =>
     entries
@@ -689,10 +843,36 @@ export default function Dashboard({
                 {freeMonth > 0
                   ? `${daysLeft}d left in ${monthShort(month)} · ${fmtCompact(Math.max(freeEst, 0), c)} all-time`
                   : `over budget by ${fmtMoney(-freeMonth, c)} · ${daysLeft}d left`}
+                {streak >= 3 && ` · 🔥 ${streak}d under budget`}
               </span>
             </div>
           );
         })()}
+
+      {dueSoon.length > 0 && (
+        <div className="card">
+          <h3>Due this week</h3>
+          {dueSoon.map((it, i) => (
+            <div
+              className="row row-link"
+              key={`${it.label}-${i}`}
+              onClick={() => onOpenDue(it.go)}
+            >
+              <div className="row-main">
+                <span className="row-note">
+                  {it.label}{' '}
+                  <small className={it.late ? 'due-late' : 'muted'}>
+                    · {it.when}
+                  </small>
+                </span>
+              </div>
+              <span className="amt amt-go">
+                {fmtCompact(it.amt, c)} ›
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
 
       <div className="card">
         <div className="chart-head">

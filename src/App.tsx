@@ -63,6 +63,10 @@ export default function App() {
   const [revOpen, setRevOpen] = useState(false);
   const [yearOpen, setYearOpen] = useState(false);
   const [emiSect, setEmiSect] = useState<EmiSect>('emi');
+  const [dueFocus, setDueFocus] = useState<{
+    person: string;
+    n: number;
+  } | null>(null);
   const [locked, setLocked] = useState(pinIsSet);
   const {
     expenses,
@@ -343,6 +347,25 @@ export default function App() {
               setTab('emis');
               setEmiSect(s);
             }}
+            onOpenDue={(n) => {
+              setTab(n.tab);
+              if (n.sect) setEmiSect(n.sect);
+              if (n.person)
+                setDueFocus({ person: n.person, n: Date.now() });
+              if (n.targetId)
+                window.setTimeout(() => {
+                  const el = document.getElementById(n.targetId!);
+                  el?.scrollIntoView({
+                    behavior: 'smooth',
+                    block: 'center',
+                  });
+                  el?.classList.add('flash');
+                  window.setTimeout(
+                    () => el?.classList.remove('flash'),
+                    1600
+                  );
+                }, 60);
+            }}
           />
         )}
         {tab === 'income' && <Income />}
@@ -350,7 +373,11 @@ export default function App() {
           <Expenses sharedSms={init.shared} quickAdd={init.quick} />
         )}
         {tab === 'emis' && (
-          <Emis sect={emiSect} onSect={setEmiSect} />
+          <Emis
+            sect={emiSect}
+            onSect={setEmiSect}
+            focusPerson={dueFocus}
+          />
         )}
         {tab === 'goals' && <Goals />}
         {tab === 'settings' && <SettingsPage />}
