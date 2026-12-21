@@ -208,6 +208,12 @@ export default function Dashboard({
     allSlices.push({ label: 'EMIs', value: emiDue, color: '#64748b' });
   if (income + netBorr > 0 && estMonth > 0)
     allSlices.push({ label: 'Savings', value: estMonth, color: '#16a34a' });
+  if (estMonth < 0)
+    allSlices.push({
+      label: 'Deficit',
+      value: -estMonth,
+      color: '#dc2626',
+    });
 
   const views: Record<View, { slices: Slice[]; center: string }> = {
     all: {
@@ -250,15 +256,20 @@ export default function Dashboard({
         const lent = netLentMonth(k, lents);
         const borr = netBorrMonth(k, lents);
         const sv = Math.max(inc + borr - sp - em - lent, 0);
+        const def = Math.max(sp + em + lent - inc - borr, 0);
         return {
           k,
-          total: sp + em + sv + lent,
+          total: sp + em + sv + lent + def,
           inc,
           borr,
           lent,
+          def,
+          sv,
           // render order top → bottom
           segs: [
-            { label: 'Savings', value: sv, color: '#16a34a' },
+            def > 0
+              ? { label: 'Deficit', value: def, color: '#dc2626' }
+              : { label: 'Savings', value: sv, color: '#16a34a' },
             { label: 'EMIs', value: em, color: '#64748b' },
             { label: 'Expenses', value: sp + lent, color: '#0d9488' },
           ],
@@ -341,7 +352,7 @@ export default function Dashboard({
             .forEach((h) => add(g.name, i, h.amount))
         );
         const contrib = [...vals.values()].reduce((a, arr) => a + arr[i], 0);
-        add('Unallocated', i, t.segs[0].value - contrib);
+        add('Unallocated', i, t.sv - contrib);
       }
     });
     const sliceColor = new Map(current.slices.map((s) => [s.label, s.color]));
@@ -375,14 +386,26 @@ export default function Dashboard({
       ];
   }
 
-  const allSeries = SERIES.map((s) => ({
-    ...s,
-    vals: trend.map((t) =>
-      s.label === 'Income'
-        ? t.inc + t.borr
-        : (t.segs.find((g) => g.label === s.label)?.value ?? 0)
-    ),
-  }));
+  const hasDef = trend.some((t) => t.def > 0);
+  const allSeries = [
+    ...SERIES.map((s) => ({
+      ...s,
+      vals: trend.map((t) =>
+        s.label === 'Income'
+          ? t.inc + t.borr
+          : (t.segs.find((g) => g.label === s.label)?.value ?? 0)
+      ),
+    })),
+    ...(hasDef
+      ? [
+          {
+            label: 'Deficit',
+            color: '#dc2626',
+            vals: trend.map((t) => t.def),
+          },
+        ]
+      : []),
+  ];
   const chartSeries = view === 'all' ? allSeries : drill;
   const dMax = Math.max(
     ...trend.map((_, i) => drill.reduce((a, d) => a + d.vals[i], 0)),
@@ -436,7 +459,12 @@ export default function Dashboard({
         {fmtCompact(Math.abs(momDelta), c)} vs {monthShort(prev)}
       </span>
     );
-  if (rate !== null) savingsSubs.push(`${rate.toFixed(0)}% saved`);
+  if (rate !== null)
+    savingsSubs.push(
+      estMonth < 0
+        ? `${fmtCompact(-estMonth, c)} over income`
+        : `${rate.toFixed(0)}% saved`
+    );
   if (monthGoalAdd > 0)
     savingsSubs.push(`+${fmtCompact(monthGoalAdd, c)} to goals`);
   savingsSubs.push(`${fmtCompact(est, c)} all-time`);
@@ -846,7 +874,7 @@ export default function Dashboard({
         )}
         {chartType !== 'daily' && (
           <div className="trend-legend">
-            {(view === 'all' ? SERIES : drill).map((l) => (
+            {(view === 'all' ? chartSeries : drill).map((l) => (
               <span key={l.label}>
                 <span className="dot" style={{ background: l.color }} />
                 {l.label}

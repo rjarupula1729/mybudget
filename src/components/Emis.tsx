@@ -124,7 +124,9 @@ export default function Emis({
     setAmount(String(e.amount));
     setDate(e.date);
     setEndDate(e.endDate ?? '');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    document
+      .querySelector('main')
+      ?.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const submit = (ev: FormEvent) => {

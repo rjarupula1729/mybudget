@@ -28,9 +28,11 @@ export default function Yearly() {
 
   const years = useMemo(() => {
     const ys = new Set<string>([curYear]);
-    for (const x of [...expenses, ...incomes, ...emis, ...lents])
-      ys.add(x.date.slice(0, 4));
-    return [...ys].sort().reverse();
+    for (const x of [...expenses, ...incomes, ...emis, ...lents]) {
+      const y = x.date.slice(0, 4);
+      if (y <= curYear) ys.add(y); // no future-dated year columns
+    }
+    return [...ys].sort(); // past → current, left → right
   }, [expenses, incomes, emis, lents, curYear]);
 
   const isCur = selYear === curYear;

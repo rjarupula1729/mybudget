@@ -193,7 +193,9 @@ export default function Goals() {
     setTarget(String(g.targetAmount || ''));
     setDeadline(g.deadline ?? '');
     setAccount(g.account ?? '');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    document
+      .querySelector('main')
+      ?.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const submit = (ev: FormEvent) => {

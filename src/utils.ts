@@ -18,21 +18,6 @@ export const CATEGORIES = [
   'Other',
 ];
 
-// categories that can be logged multiple times per month
-// (monthly bills like rent/electricity stay single-entry — dupe check)
-export const MULTI_ENTRY_CATEGORIES = new Set([
-  'Groceries',
-  'Dining Out',
-  'Petrol / Fuel',
-  'Transport',
-  'Shopping',
-  'Health',
-  'Entertainment',
-  'Travel',
-  'Online paid',
-  'Other',
-]);
-
 export const INCOME_SOURCES = [
   'Salary',
   'Freelance',

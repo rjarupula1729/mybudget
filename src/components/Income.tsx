@@ -19,6 +19,7 @@ export default function Income() {
     deleteIncome,
     recurring,
     addRecurring,
+    updateRecurring,
     deleteRecurring,
     settings,
   } = useBudget();
@@ -30,7 +31,10 @@ export default function Income() {
   const [source, setSource] = useState(INCOME_SOURCES[0]);
   const [customSrc, setCustomSrc] = useState('');
   const [repeat, setRepeat] = useState(false);
-  const [addOpen, setAddOpen] = useState(true);
+  const [addOpen, setAddOpen] = useState(false);
+  const [recEdit, setRecEdit] = useState<string | null>(null);
+  const [recAmt, setRecAmt] = useState('');
+  const [recDay, setRecDay] = useState('');
 
   const extraSrcs = [
     ...new Set(incomes.map((i) => i.source)),
@@ -58,7 +62,9 @@ export default function Income() {
     setDate(i.date);
     setSource(i.source);
     setCustomSrc(INCOME_SOURCES.includes(i.source) ? '' : i.source);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    document
+      .querySelector('main')
+      ?.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const submit = (ev: FormEvent) => {
@@ -97,9 +103,19 @@ export default function Income() {
         onChange={setMonth}
       />
 
+      <div className="btn-row">
+        <button
+          className="btn mini"
+          onClick={() => setAddOpen((o) => !o)}
+        >
+          {addOpen ? '− Add income' : '+ Add income'}
+        </button>
+      </div>
+
+      {addOpen && (
       <details
         className="card collapse"
-        open={addOpen}
+        open
         onToggle={(e) => setAddOpen(e.currentTarget.open)}
       >
         <summary>
@@ -151,18 +167,17 @@ export default function Income() {
             <button className="btn mini" type="submit">
               {editingId ? 'Update income' : 'Add income'}
             </button>
-            {editingId && (
-              <button
-                type="button"
-                className="btn mini"
-                onClick={resetForm}
-              >
-                Cancel
-              </button>
-            )}
+            <button
+              type="button"
+              className="btn mini"
+              onClick={resetForm}
+            >
+              Cancel
+            </button>
           </div>
         </form>
       </details>
+      )}
 
       <div className="card">
         <h3>
@@ -208,26 +223,89 @@ export default function Income() {
           <h3>Repeating income</h3>
           {recurring
             .filter((r) => r.kind === 'income')
-            .map((r) => (
-              <div className="row" key={r.id}>
-                <div className="row-main">
-                  <span className="chip">{r.label}</span>
-                  <span className="row-note">
-                    <small className="muted">
-                      every {ordinalNum(r.dayOfMonth)} of the month
-                    </small>
-                  </span>
+            .map((r) =>
+              recEdit === r.id ? (
+                <div className="row" key={r.id} style={{ display: 'block' }}>
+                  <div className="topup" style={{ marginTop: 0 }}>
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      min="0"
+                      step="1"
+                      value={recAmt}
+                      onChange={(e) => setRecAmt(e.target.value)}
+                      placeholder={`Amount (${c})`}
+                    />
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      min="1"
+                      max="31"
+                      value={recDay}
+                      onChange={(e) => setRecDay(e.target.value)}
+                      placeholder="Day"
+                      style={{ width: 64 }}
+                    />
+                    <button
+                      className="btn"
+                      onClick={() => {
+                        const amt = parseFloat(recAmt);
+                        const day = parseInt(recDay, 10);
+                        if (!amt || amt <= 0 || !day || day < 1 || day > 31)
+                          return;
+                        updateRecurring(r.id, {
+                          amount: amt,
+                          dayOfMonth: day,
+                        });
+                        setRecEdit(null);
+                      }}
+                    >
+                      Save
+                    </button>
+                    <button
+                      className="btn secondary"
+                      onClick={() => setRecEdit(null)}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                  <small className="muted">
+                    {r.label} — applies from next month; edit this month's
+                    entry directly above.
+                  </small>
                 </div>
-                <span className="amt">{fmtMoney(r.amount, c)}/mo</span>
-                <button
-                  className="btn icon"
-                  onClick={() => deleteRecurring(r.id)}
-                  aria-label="Stop recurring"
-                >
-                  ×
-                </button>
-              </div>
-            ))}
+              ) : (
+                <div className="row" key={r.id}>
+                  <div className="row-main">
+                    <span className="chip">{r.label}</span>
+                    <span className="row-note">
+                      <small className="muted">
+                        every {ordinalNum(r.dayOfMonth)} of the month
+                      </small>
+                    </span>
+                  </div>
+                  <span className="amt">{fmtMoney(r.amount, c)}/mo</span>
+                  <button
+                    className="btn icon"
+                    onClick={() => {
+                      setRecEdit(r.id);
+                      setRecAmt(String(r.amount));
+                      setRecDay(String(r.dayOfMonth));
+                    }}
+                    aria-label="Edit recurring"
+                  >
+                    ✎
+                  </button>
+                  <button
+                    className="btn icon"
+                    onClick={() => deleteRecurring(r.id)}
+                    aria-label="Stop recurring"
+                  >
+                    ×
+                  </button>
+                </div>
+              )
+            )}
         </div>
       )}
     </>

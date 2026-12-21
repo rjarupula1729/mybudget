@@ -28,6 +28,7 @@ export default function Expenses({
     deleteExpense,
     recurring,
     addRecurring,
+    updateRecurring,
     deleteRecurring,
     settings,
   } = useBudget();
@@ -36,6 +37,10 @@ export default function Expenses({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [dupeId, setDupeId] = useState<string | null>(null);
   const [dupeMsg, setDupeMsg] = useState<string | null>(null);
+  const [pendingAdd, setPendingAdd] = useState<{
+    amount: number;
+    category: string;
+  } | null>(null);
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState(todayISO());
   const [category, setCategory] = useState(CATEGORIES[0]);
@@ -43,7 +48,10 @@ export default function Expenses({
   const [note, setNote] = useState('');
   const [repeat, setRepeat] = useState(false);
   const [search, setSearch] = useState('');
-  const [addOpen, setAddOpen] = useState(true);
+  const [recEdit, setRecEdit] = useState<string | null>(null);
+  const [recAmt, setRecAmt] = useState('');
+  const [recDay, setRecDay] = useState('');
+  const [addOpen, setAddOpen] = useState(!!quickAdd);
   const [smsText, setSmsText] = useState(sharedSms ?? '');
   const [smsOpen, setSmsOpen] = useState(!!sharedSms);
   const [parsed, setParsed] = useState<
@@ -96,6 +104,7 @@ export default function Expenses({
     setCategory(CATEGORIES[0]);
     setCustomCat('');
     setRepeat(false);
+    setPendingAdd(null);
     setAddOpen(false);
   };
 
@@ -111,7 +120,9 @@ export default function Expenses({
         : e.category
     );
     setNote(e.note);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    document
+      .querySelector('main')
+      ?.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const submit = (ev: FormEvent) => {
@@ -131,18 +142,16 @@ export default function Expenses({
     } else {
       const dupe = expenses.find(
         (e) =>
-          CATEGORIES.includes(cat as (typeof CATEGORIES)[number]) &&
-          monthKey(e.date) === monthKey(date) &&
-          e.category === cat
+          monthKey(e.date) === monthKey(date) && e.category === cat
       );
       if (dupe) {
+        setPendingAdd({ amount: amt, category: cat });
         setMonth(monthKey(dupe.date));
         setDupeId(dupe.id);
         setSearch('');
         setDupeMsg(
-          `${cat} already added this month — edit it, or use Other with a custom name.`
+          `${cat} already added this month — edit it, or tap "Add anyway" to log another.`
         );
-        window.setTimeout(() => setDupeMsg(null), 4000);
         window.setTimeout(() => {
           document
             .getElementById(`exp-${dupe.id}`)
@@ -163,6 +172,20 @@ export default function Expenses({
         });
       resetForm();
     }
+    setMonth(monthKey(date));
+  };
+
+  const addAnyway = () => {
+    if (!pendingAdd) return;
+    addExpense({
+      date,
+      amount: pendingAdd.amount,
+      category: pendingAdd.category,
+      note: note.trim(),
+    });
+    setPendingAdd(null);
+    setDupeMsg(null);
+    resetForm();
     setMonth(monthKey(date));
   };
 
@@ -205,9 +228,19 @@ export default function Expenses({
         onChange={setMonth}
       />
 
+      <div className="btn-row">
+        <button
+          className="btn mini"
+          onClick={() => setAddOpen((o) => !o)}
+        >
+          {addOpen ? '− Add expense' : '+ Add expense'}
+        </button>
+      </div>
+
+      {addOpen && (
       <details
         className="card collapse"
-        open={addOpen}
+        open
         onToggle={(e) => setAddOpen(e.currentTarget.open)}
       >
         <summary>
@@ -269,21 +302,29 @@ export default function Expenses({
           )}
           {dupeMsg && <p className="dupe-msg">{dupeMsg}</p>}
           <div className="btn-row">
-            <button className="btn mini" type="submit">
-              {editingId ? 'Update expense' : 'Add expense'}
-            </button>
-            {editingId && (
+            {pendingAdd && (
               <button
                 type="button"
                 className="btn mini"
-                onClick={resetForm}
+                onClick={addAnyway}
               >
-                Cancel
+                Add anyway
               </button>
             )}
+            <button className="btn mini" type="submit">
+              {editingId ? 'Update expense' : 'Add expense'}
+            </button>
+            <button
+              type="button"
+              className="btn mini"
+              onClick={resetForm}
+            >
+              Cancel
+            </button>
           </div>
         </form>
       </details>
+      )}
 
       <details
         className="card collapse"
@@ -481,28 +522,91 @@ export default function Expenses({
           <h3>Repeating expenses</h3>
           {recurring
             .filter((r) => r.kind === 'expense')
-            .map((r) => (
-              <div className="row" key={r.id}>
-                <div className="row-main">
-                  <span className="chip">{r.label}</span>
-                  <span className="row-note">
-                    {r.note || '—'}
-                    <small className="muted">
-                      {' '}
-                      every {ordinalNum(r.dayOfMonth)} of the month
-                    </small>
-                  </span>
+            .map((r) =>
+              recEdit === r.id ? (
+                <div className="row" key={r.id} style={{ display: 'block' }}>
+                  <div className="topup" style={{ marginTop: 0 }}>
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      min="0"
+                      step="1"
+                      value={recAmt}
+                      onChange={(e) => setRecAmt(e.target.value)}
+                      placeholder={`Amount (${c})`}
+                    />
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      min="1"
+                      max="31"
+                      value={recDay}
+                      onChange={(e) => setRecDay(e.target.value)}
+                      placeholder="Day"
+                      style={{ width: 64 }}
+                    />
+                    <button
+                      className="btn"
+                      onClick={() => {
+                        const amt = parseFloat(recAmt);
+                        const day = parseInt(recDay, 10);
+                        if (!amt || amt <= 0 || !day || day < 1 || day > 31)
+                          return;
+                        updateRecurring(r.id, {
+                          amount: amt,
+                          dayOfMonth: day,
+                        });
+                        setRecEdit(null);
+                      }}
+                    >
+                      Save
+                    </button>
+                    <button
+                      className="btn secondary"
+                      onClick={() => setRecEdit(null)}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                  <small className="muted">
+                    {r.label} — applies from next month; edit this month's
+                    entry directly above.
+                  </small>
                 </div>
-                <span className="amt">{fmtMoney(r.amount, c)}/mo</span>
-                <button
-                  className="btn icon"
-                  onClick={() => deleteRecurring(r.id)}
-                  aria-label="Stop recurring"
-                >
-                  ×
-                </button>
-              </div>
-            ))}
+              ) : (
+                <div className="row" key={r.id}>
+                  <div className="row-main">
+                    <span className="chip">{r.label}</span>
+                    <span className="row-note">
+                      {r.note || '—'}
+                      <small className="muted">
+                        {' '}
+                        every {ordinalNum(r.dayOfMonth)} of the month
+                      </small>
+                    </span>
+                  </div>
+                  <span className="amt">{fmtMoney(r.amount, c)}/mo</span>
+                  <button
+                    className="btn icon"
+                    onClick={() => {
+                      setRecEdit(r.id);
+                      setRecAmt(String(r.amount));
+                      setRecDay(String(r.dayOfMonth));
+                    }}
+                    aria-label="Edit recurring"
+                  >
+                    ✎
+                  </button>
+                  <button
+                    className="btn icon"
+                    onClick={() => deleteRecurring(r.id)}
+                    aria-label="Stop recurring"
+                  >
+                    ×
+                  </button>
+                </div>
+              )
+            )}
         </div>
       )}
     </>

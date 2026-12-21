@@ -48,7 +48,8 @@ body {
 .app {
   max-width: 720px;
   margin: 0 auto;
-  min-height: 100dvh;
+  height: 100dvh;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
 }
@@ -58,12 +59,35 @@ body {
   padding-top: calc(11px + env(safe-area-inset-top));
   background: var(--teal);
   color: #fff;
-  position: sticky;
-  top: 0;
-  z-index: 10;
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
+}
+
+.fab-back {
+  position: fixed;
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  border: 0;
+  padding: 0;
+  background: rgba(60, 60, 67, 0.5);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 80;
+  cursor: grab;
+  touch-action: none;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+}
+
+.fab-back:active {
+  cursor: grabbing;
+  background: rgba(60, 60, 67, 0.7);
 }
 
 .topbar h1 {
@@ -165,7 +189,11 @@ body {
 
 main {
   flex: 1;
-  padding: 13px 13px 77px;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  padding: 13px 13px 20px;
   display: flex;
   flex-direction: column;
   gap: 11px;
@@ -1421,13 +1449,10 @@ details.collapse[open] > summary::after {
   text-transform: uppercase;
 }
 
-/* bottom tab bar */
+/* bottom tab bar — last flex child of the app shell, always pinned */
 .tabbar {
-  position: fixed;
-  bottom: 0;
-  left: 0;
-  right: 0;
   display: flex;
+  flex-shrink: 0;
   background: var(--field-bg);
   border-top: 1px solid var(--line);
   padding-bottom: env(safe-area-inset-bottom);

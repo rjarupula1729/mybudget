@@ -112,6 +112,10 @@ interface BudgetState {
   deleteGoal: (id: string) => void;
   recurring: RecurringItem[];
   addRecurring: (r: Omit<RecurringItem, 'id'>) => void;
+  updateRecurring: (
+    id: string,
+    patch: Partial<Omit<RecurringItem, 'id'>>
+  ) => void;
   deleteRecurring: (id: string) => void;
   lents: Lent[];
   addLent: (l: Omit<Lent, 'id' | 'repaid'>) => void;
@@ -339,6 +343,10 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
     },
     recurring,
     addRecurring: (r) => setRecurring((xs) => [...xs, { ...r, id: uid() }]),
+    updateRecurring: (id, patch) =>
+      setRecurring((xs) =>
+        xs.map((r) => (r.id === id ? { ...r, ...patch } : r))
+      ),
     deleteRecurring: (id) => {
       const i = recurring.findIndex((r) => r.id === id);
       setRecurring((xs) => xs.filter((r) => r.id !== id));

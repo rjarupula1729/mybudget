@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
+import { App as CapacitorApp } from '@capacitor/app';
 import { useBudget } from './store';
 import { buildSuggestions } from './suggestions';
 import Dashboard from './components/Dashboard';
@@ -83,6 +90,82 @@ export default function App() {
     mq.addEventListener('change', apply);
     return () => mq.removeEventListener('change', apply);
   }, [settings.theme]);
+
+  // back stack: close overlays → return to Home → exit only from Home
+  const canGoBack = bellOpen || revOpen || yearOpen || tab !== 'dashboard';
+  const goBack = () => {
+    if (bellOpen || revOpen || yearOpen) {
+      setBellOpen(false);
+      setRevOpen(false);
+      setYearOpen(false);
+      return;
+    }
+    if (locked || tab === 'dashboard') {
+      CapacitorApp.exitApp();
+      return;
+    }
+    setTab('dashboard');
+  };
+  useEffect(() => {
+    const handle = CapacitorApp.addListener('backButton', goBack);
+    return () => {
+      handle.then((h) => h.remove());
+    };
+  }, [tab, bellOpen, revOpen, yearOpen, locked]);
+
+  // floating back button — draggable anywhere, tap = back (AssistiveTouch-like)
+  const [fabPos, setFabPos] = useState(() => {
+    try {
+      const p = JSON.parse(
+        localStorage.getItem('mybudget-fab-pos') || 'null'
+      );
+      if (p && typeof p.x === 'number' && typeof p.y === 'number') return p;
+    } catch {
+      /* default position below */
+    }
+    return { x: window.innerWidth - 50, y: window.innerHeight / 2 };
+  });
+  const dragRef = useRef<{
+    sx: number;
+    sy: number;
+    ox: number;
+    oy: number;
+    moved: boolean;
+  } | null>(null);
+  const onFabDown = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragRef.current = {
+      sx: e.clientX,
+      sy: e.clientY,
+      ox: fabPos.x,
+      oy: fabPos.y,
+      moved: false,
+    };
+  };
+  const onFabMove = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    const d = dragRef.current;
+    if (!d) return;
+    if (Math.abs(e.clientX - d.sx) + Math.abs(e.clientY - d.sy) > 6)
+      d.moved = true;
+    setFabPos({
+      x: Math.min(
+        Math.max(d.ox + e.clientX - d.sx, 4),
+        window.innerWidth - 38
+      ),
+      y: Math.min(
+        Math.max(d.oy + e.clientY - d.sy, 4),
+        window.innerHeight - 38
+      ),
+    });
+  };
+  const onFabUp = () => {
+    const d = dragRef.current;
+    dragRef.current = null;
+    if (!d) return;
+    if (d.moved)
+      localStorage.setItem('mybudget-fab-pos', JSON.stringify(fabPos));
+    else goBack();
+  };
 
   // one suggestion pass feeds both the bell and the dashboard list
   const allSugs = useMemo(
@@ -289,6 +372,38 @@ export default function App() {
           </button>
         </div>
       )}
+      <button
+        className="fab-back"
+        style={{
+          left: Math.min(Math.max(fabPos.x, 4), window.innerWidth - 38),
+          top: Math.min(Math.max(fabPos.y, 4), window.innerHeight - 38),
+        }}
+        onPointerDown={onFabDown}
+        onPointerMove={onFabMove}
+        onPointerUp={onFabUp}
+        onPointerCancel={() => (dragRef.current = null)}
+        aria-label={canGoBack ? 'Back' : 'Exit app'}
+      >
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+          <circle
+            cx="12"
+            cy="12"
+            r="9.2"
+            stroke="currentColor"
+            strokeWidth="1.4"
+            opacity="0.9"
+          />
+          <circle
+            cx="12"
+            cy="12"
+            r="6.2"
+            stroke="currentColor"
+            strokeWidth="1.2"
+            opacity="0.9"
+          />
+          <circle cx="12" cy="12" r="3" fill="currentColor" />
+        </svg>
+      </button>
     </div>
   );
 }
