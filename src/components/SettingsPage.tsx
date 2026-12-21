@@ -16,6 +16,8 @@ import {
 } from '../utils';
 
 const PRESET_CURRENCIES = ['₹', '$', '€', '£', '¥', 'د.إ', 'RM', 'R'];
+const THEME_ORDER = ['system', 'light', 'dark'] as const;
+const THEME_ICON = { system: '🌓', light: '☀️', dark: '🌙' };
 
 export default function SettingsPage() {
   const {
@@ -33,6 +35,7 @@ export default function SettingsPage() {
   } = useBudget();
   const [msg, setMsg] = useState('');
   const [curOpen, setCurOpen] = useState(false);
+  const [lockOpen, setLockOpen] = useState(false);
   const [pending, setPending] = useState<{
     text: string;
     summary: BackupSummary;
@@ -180,7 +183,23 @@ export default function SettingsPage() {
     <div className="settings">
       <div className="prof-head">
         <h2 className="page-title">User Profile</h2>
-        <div className="cur-anchor">
+        <div className="prof-tools">
+          <button
+            className="pill"
+            onClick={() => {
+              const cur = settings.theme ?? 'system';
+              const next =
+                THEME_ORDER[
+                  (THEME_ORDER.indexOf(cur) + 1) % THEME_ORDER.length
+                ];
+              setSettings({ ...settings, theme: next });
+            }}
+            title={`Theme: ${settings.theme ?? 'system'} — tap to change`}
+            aria-label="Switch theme"
+          >
+            {THEME_ICON[settings.theme ?? 'system']}
+          </button>
+          <div className="cur-anchor">
           <button
             className="pill cur-btn"
             onClick={() => setCurOpen((o) => !o)}
@@ -224,6 +243,84 @@ export default function SettingsPage() {
               </div>
             </>
           )}
+          </div>
+          <div className="cur-anchor">
+            <button
+              className="pill"
+              onClick={() => setLockOpen((o) => !o)}
+              title={
+                pinSet
+                  ? 'App lock: PIN set'
+                  : 'App lock: off — tap to set a PIN'
+              }
+              aria-label="App lock settings"
+            >
+              {pinSet ? '🔒' : '🔓'}
+            </button>
+            {lockOpen && (
+              <>
+                <div
+                  className="picker-overlay"
+                  onClick={() => setLockOpen(false)}
+                />
+                <div className="cur-pop lock-pop">
+                  <p className="muted small">
+                    {pinSet
+                      ? 'PIN required to open the app on this device.'
+                      : 'Optional PIN gate — hides your numbers until unlocked.'}
+                  </p>
+                  <div className="form">
+                    {pinSet && (
+                      <input
+                        type="password"
+                        inputMode="numeric"
+                        maxLength={6}
+                        placeholder="Current PIN"
+                        value={pinCur}
+                        onChange={(e) =>
+                          setPinCur(e.target.value.replace(/\D/g, ''))
+                        }
+                      />
+                    )}
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      maxLength={6}
+                      placeholder={
+                        pinSet
+                          ? 'New PIN (blank removes the lock)'
+                          : 'New PIN (4–6 digits)'
+                      }
+                      value={pinNew}
+                      onChange={(e) =>
+                        setPinNew(e.target.value.replace(/\D/g, ''))
+                      }
+                    />
+                    {!pinSet && pinNew.length >= 4 && (
+                      <div>
+                        <p className="dupe-msg">
+                          A forgotten PIN can't be recovered — it would
+                          wipe everything.
+                        </p>
+                        <button
+                          className="btn mini"
+                          onClick={() => download()}
+                          style={{ marginTop: 6 }}
+                        >
+                          Download backup first
+                        </button>
+                      </div>
+                    )}
+                    <div className="btn-row">
+                      <button className="btn" onClick={savePin}>
+                        {pinSet ? 'Save' : 'Set lock'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
         </div>
       </div>
       {msg && <p className="muted small">{msg}</p>}
@@ -271,87 +368,7 @@ export default function SettingsPage() {
         </div>
       )}
 
-      <details className="card collapse" open>
-        <summary>
-          <h3>Appearance</h3>
-        </summary>
-        <div className="btn-row">
-          {(
-            [
-              ['system', 'System'],
-              ['light', 'Light'],
-              ['dark', 'Dark'],
-            ] as const
-          ).map(([t, label]) => (
-            <button
-              key={t}
-              className={`pill${(settings.theme ?? 'system') === t ? ' active' : ''}`}
-              onClick={() => setSettings({ ...settings, theme: t })}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </details>
-
-      <details className="card collapse" open>
-        <summary>
-          <h3>App lock</h3>
-        </summary>
-        <p className="muted small">
-          {pinSet
-            ? 'PIN required to open the app on this device.'
-            : 'Optional PIN gate — hides your numbers until unlocked.'}
-        </p>
-        <div className="form">
-          {pinSet && (
-            <input
-              type="password"
-              inputMode="numeric"
-              maxLength={6}
-              placeholder="Current PIN"
-              value={pinCur}
-              onChange={(e) =>
-                setPinCur(e.target.value.replace(/\D/g, ''))
-              }
-            />
-          )}
-          <input
-            type="password"
-            inputMode="numeric"
-            maxLength={6}
-            placeholder={
-              pinSet
-                ? 'New PIN (blank removes the lock)'
-                : 'New PIN (4–6 digits)'
-            }
-            value={pinNew}
-            onChange={(e) => setPinNew(e.target.value.replace(/\D/g, ''))}
-          />
-          {!pinSet && pinNew.length >= 4 && (
-            <div>
-              <p className="dupe-msg">
-                A forgotten PIN can't be recovered — it would wipe
-                everything.
-              </p>
-              <button
-                className="btn mini"
-                onClick={() => download()}
-                style={{ marginTop: 6 }}
-              >
-                Download backup first
-              </button>
-            </div>
-          )}
-          <div className="btn-row">
-            <button className="btn" onClick={savePin}>
-              {pinSet ? 'Save' : 'Set lock'}
-            </button>
-          </div>
-        </div>
-      </details>
-
-      <details className="card collapse" open>
+      <details className="card collapse">
         <summary>
           <h3>Category budgets</h3>
         </summary>
@@ -415,7 +432,7 @@ export default function SettingsPage() {
         )}
       </details>
 
-      <details className="card collapse" open>
+      <details className="card collapse">
         <summary>
           <h3>Data</h3>
         </summary>

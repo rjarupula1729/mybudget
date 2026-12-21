@@ -1401,6 +1401,12 @@ details.collapse[open] > summary::after {
   justify-content: space-between;
 }
 
+.prof-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .cur-anchor {
   position: relative;
 }
@@ -1436,6 +1442,12 @@ details.collapse[open] > summary::after {
   padding: 3px 4px;
   font-size: 11px;
   text-align: center;
+}
+
+.lock-pop {
+  min-width: 230px;
+  padding: 10px;
+  gap: 8px;
 }
 
 .cur-pop .cur-presets {
