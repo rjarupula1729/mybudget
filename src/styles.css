@@ -685,6 +685,49 @@ button.card.stat {
   font-variant-numeric: tabular-nums;
 }
 
+/* goal celebrations */
+.goal-party {
+  position: relative;
+  overflow: hidden;
+  text-align: center;
+  font-weight: 600;
+  color: var(--good);
+}
+
+.confetti i {
+  position: absolute;
+  top: -10px;
+  width: 6px;
+  height: 10px;
+  border-radius: 2px;
+  opacity: 0;
+  animation: confetti-fall 2.4s ease-in forwards;
+}
+
+@keyframes confetti-fall {
+  8% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(180px) rotate(340deg);
+    opacity: 0;
+  }
+}
+
+@keyframes goal-glow {
+  0%,
+  60% {
+    box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.35);
+  }
+  100% {
+    box-shadow: none;
+  }
+}
+
+.goal-met {
+  animation: goal-glow 2.2s;
+}
+
 .rev-title {
   margin: 0 0 8px;
   font-size: 12px;

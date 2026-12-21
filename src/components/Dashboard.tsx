@@ -191,22 +191,46 @@ export default function Dashboard({
       color: '#8b5cf6',
     });
 
-  const fundedGoals = goals.filter((g) => g.savedAmount > 0);
-  const goalTotal = fundedGoals.reduce((a, g) => a + g.savedAmount, 0);
-  const goalTarget = goals.reduce((a, g) => a + g.targetAmount, 0);
-  const savingsSlices: Slice[] = fundedGoals.map((g, i) => ({
-    label: g.name,
-    value: g.savedAmount,
-    color: PALETTE[i % PALETTE.length],
-  }));
-  if (fundedGoals.length && est > goalTotal)
+  const goalMonthAdd = (g: (typeof goals)[number]) =>
+    (g.history ?? [])
+      .filter((h) => monthKey(h.date) === month)
+      .reduce((a, h) => a + h.amount, 0);
+  // required pace this month per deadline goal — same math as Goals' "Needs X/month"
+  const monthGoalNeed = goals
+    .filter((g) => g.targetAmount > 0 && g.deadline)
+    .reduce((a, g) => {
+      const need =
+        (g.targetAmount - (g.savedAmount - goalMonthAdd(g))) /
+        Math.max(monthsUntil(g.deadline!), 1);
+      return a + Math.max(need, 0);
+    }, 0);
+  const monthGoalMet = monthGoalNeed > 0 && monthGoalAdd >= monthGoalNeed;
+  // goals whose target was crossed with a contribution this month
+  const partyGoals = goals.filter(
+    (g) =>
+      g.targetAmount > 0 &&
+      g.savedAmount >= g.targetAmount &&
+      (g.history ?? []).some((h) => monthKey(h.date) === month)
+  );
+  const savingsSlices: Slice[] = goals
+    .map((g, i) => ({
+      label: g.name,
+      value: goalMonthAdd(g),
+      color: PALETTE[i % PALETTE.length],
+    }))
+    .filter((s) => s.value > 0);
+  if (freeMonth > 0)
     savingsSlices.push({
       label: 'Balance',
-      value: est - goalTotal,
-      color: '#94a3b8',
+      value: freeMonth,
+      color: '#16a34a',
     });
-  if (!fundedGoals.length && est > 0)
-    savingsSlices.push({ label: 'Banked', value: est, color: '#16a34a' });
+  if (estMonth < 0)
+    savingsSlices.push({
+      label: 'Deficit',
+      value: -estMonth,
+      color: '#dc2626',
+    });
 
   const allSlices: Slice[] = [];
   if (spent + netLent > 0)
@@ -248,7 +272,7 @@ export default function Dashboard({
     },
     savings: {
       slices: savingsSlices,
-      center: fmtCompact(Math.max(est, 0), c),
+      center: fmtCompact(monthGoalAdd + Math.max(freeMonth, 0), c),
     },
   };
 
@@ -478,24 +502,31 @@ export default function Dashboard({
         {fmtCompact(Math.abs(momDelta), c)} vs {monthShort(prev)}
       </span>
     );
+  const goalLine =
+    monthGoalNeed > 0 ? (
+      monthGoalMet ? (
+        <span style={{ color: 'var(--good)' }}>🎉 Month goal met</span>
+      ) : (
+        `${Math.floor((monthGoalAdd / monthGoalNeed) * 100)}% of month goal`
+      )
+    ) : monthGoalAdd > 0 ? (
+      `+${fmtCompact(monthGoalAdd, c)} to goals`
+    ) : null;
   if (freeMonth < 0) {
     savingsSubs.push(`${fmtCompact(-freeMonth, c)} over budget`);
-    if (monthGoalAdd > 0)
-      savingsSubs.push(`+${fmtCompact(monthGoalAdd, c)} to goals`);
-  } else if (goalTarget > 0)
-    savingsSubs.push(
-      `${((goalTotal / goalTarget) * 100).toFixed(0)}% of goal`
-    );
+    if (goalLine) savingsSubs.push(goalLine);
+  } else if (goalLine) savingsSubs.push(goalLine);
   else if (rate !== null)
-    savingsSubs.push(
-      monthGoalAdd > 0
-        ? `+${fmtCompact(monthGoalAdd, c)} to goals`
-        : `${rate.toFixed(0)}% saved`
-    );
+    savingsSubs.push(`${rate.toFixed(0)}% saved`);
 
-  const statBtn = (v: View, label: string, value: ReactNode) => (
+  const statBtn = (
+    v: View,
+    label: string,
+    value: ReactNode,
+    cls = ''
+  ) => (
     <button
-      className={view === v ? 'card stat stat-btn stat-active' : 'card stat stat-btn'}
+      className={`card stat stat-btn${view === v ? ' stat-active' : ''}${cls}`}
       style={{ borderLeft: `3px solid ${SEL_COLOR[v]}` }}
       onClick={() => toggle(v)}
     >
@@ -516,6 +547,26 @@ export default function Dashboard({
           </span>
         </span>
       </div>
+
+      {partyGoals.length > 0 && (
+        <div className="card goal-party">
+          <div className="confetti" aria-hidden>
+            {Array.from({ length: 18 }, (_, i) => (
+              <i
+                key={i}
+                style={{
+                  left: `${(i * 53) % 97}%`,
+                  background: PALETTE[i % PALETTE.length],
+                  animationDelay: `${(i % 6) * 0.15}s`,
+                  animationDuration: `${1.8 + (i % 4) * 0.35}s`,
+                }}
+              />
+            ))}
+          </div>
+          🎉 {partyGoals.map((g) => g.name).join(' + ')} — target
+          smashed!
+        </div>
+      )}
 
       <div className="stats">
         {statBtn(
@@ -601,7 +652,8 @@ export default function Dashboard({
                 </span>
               ))}
             </small>
-          </span>
+          </span>,
+          monthGoalMet ? ' goal-met' : ''
         )}
       </div>
 
