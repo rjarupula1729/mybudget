@@ -5,6 +5,7 @@ import {
   currentMonthKey,
   emiDueInMonth,
   fmtCompact,
+  lentOutstanding,
   monthKey,
   monthShort,
 } from '../utils';
@@ -19,7 +20,8 @@ interface Row {
 }
 
 export default function Yearly() {
-  const { expenses, incomes, emis, lents, settings } = useBudget();
+  const { expenses, incomes, emis, lents, goals, settings } =
+    useBudget();
   const c = settings.currency;
   const cur = currentMonthKey();
   const curYear = cur.slice(0, 4);
@@ -70,6 +72,11 @@ export default function Yearly() {
       emis
         .filter((e) => emiDueInMonth(e, k))
         .forEach((e) => outs.push([`EMI · ${e.name}`, e.amount]));
+      goals.forEach((g) =>
+        (g.history ?? [])
+          .filter((h) => monthKey(h.date) === k)
+          .forEach((h) => outs.push([`Goal · ${g.name}`, h.amount]))
+      );
       const inc = ins.reduce((a, [, v]) => a + v, 0);
       const out = outs.reduce((a, [, v]) => a + v, 0);
       return { k, inc, out, sv: inc - out, ins, outs };
@@ -91,6 +98,15 @@ export default function Yearly() {
     () => bankedSavings(expenses, incomes, emis, lents, cur),
     [expenses, incomes, emis, lents, cur]
   );
+  // net position: banked (balance + goals) + money still out on
+  // lend, minus what you still owe
+  const lentPending = lents
+    .filter((l) => !l.borrowed)
+    .reduce((a, l) => a + lentOutstanding(l), 0);
+  const borrowPending = lents
+    .filter((l) => l.borrowed)
+    .reduce((a, l) => a + lentOutstanding(l), 0);
+  const netWorth = banked + lentPending - borrowPending;
 
   const tot = rows.reduce(
     (a, r) => ({ inc: a.inc + r.inc, out: a.out + r.out, sv: a.sv + r.sv }),
@@ -154,7 +170,7 @@ export default function Yearly() {
           </span>
         </div>
         <div className="card stat">
-          <span className="stat-label">Saved</span>
+          <span className="stat-label">Balance</span>
           <span className="stat-value">
             <span
               style={{
@@ -171,16 +187,16 @@ export default function Yearly() {
 
       <div className="stats">
         <div className="card stat">
-          <span className="stat-label">Saved so far · all months</span>
+          <span className="stat-label">Net worth · all months</span>
           <span
             className="stat-value"
             style={{
-              color: banked >= 0 ? 'var(--good)' : 'var(--danger)',
+              color: netWorth >= 0 ? 'var(--good)' : 'var(--danger)',
             }}
           >
-            {fmtCompact(banked, c)}
+            {fmtCompact(netWorth, c)}
             <small className="stat-sub">
-              cumulative — incl. prior years, lent/repaid by entry date
+              balance + goals + pending lends − pending borrows
             </small>
           </span>
         </div>
@@ -200,7 +216,7 @@ export default function Yearly() {
             </span>
             <span>
               <span className="dot" style={{ background: '#16a34a' }} />
-              Left
+              Balance
             </span>
             <span>
               <span

@@ -175,6 +175,25 @@ export function buildSuggestions(
         text: `Savings rate ${rate.toFixed(0)}% — on target (${settings.savingsTargetPct}%).`,
       });
 
+    // savings added this month → positive confirmation
+    const monthGoalAdds = goals
+      .flatMap((g) =>
+        (g.history ?? []).map((h) => ({ ...h, name: g.name }))
+      )
+      .filter((h) => monthKey(h.date) === cur);
+    const monthAddTotal = monthGoalAdds.reduce((a, h) => a + h.amount, 0);
+    if (monthAddTotal > 0) {
+      const names = [...new Set(monthGoalAdds.map((h) => h.name))].join(
+        ', '
+      );
+      const banked = goals.reduce((a, g) => a + g.savedAmount, 0);
+      s.push({
+        level: 'good',
+        tab: 'goals',
+        text: `Savings hit this month: +${fmtMoney(monthAddTotal, c)} to ${names} — ${fmtMoney(banked, c)} banked in goals.`,
+      });
+    }
+
     if (emiTotal > 0) {
       const burden = (emiTotal / pool) * 100;
       if (burden > 50)
@@ -299,8 +318,17 @@ export function buildSuggestions(
   }
 
   for (const g of goals) {
-    if (!g.deadline || g.savedAmount >= g.targetAmount) continue;
     const goalSlug = g.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    if (g.targetAmount > 0 && g.savedAmount >= g.targetAmount) {
+      s.push({
+        level: 'good',
+        tab: 'goals',
+        targetId: `goal-${goalSlug}`,
+        text: `"${g.name}" reached its target 🎉 — set your next goal to keep the streak going.`,
+      });
+      continue;
+    }
+    if (!g.deadline) continue;
     const mLeft = monthsUntil(g.deadline);
     const remaining = g.targetAmount - g.savedAmount;
     if (mLeft <= 0) {

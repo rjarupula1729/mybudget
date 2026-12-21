@@ -69,7 +69,9 @@ function SavingCard({
         </div>
         <div className="emi-right">
           {hasTarget && (
-            <span className="badge">{done ? 'Done' : `${pct}%`}</span>
+            <span className="badge">
+              {done ? 'Done 🎉' : `${pct}%`}
+            </span>
           )}
           {history.length > 0 && (
             <button
@@ -106,6 +108,12 @@ function SavingCard({
               background: done ? 'var(--good)' : 'var(--teal)',
             }}
           />
+        </div>
+      )}
+      {done && (
+        <div className="muted small">
+          🎉 Target reached — start your next goal below to keep it
+          rolling.
         </div>
       )}
       {!done && hasTarget && goal.deadline && monthsUntil(goal.deadline) > 0 && (

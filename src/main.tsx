@@ -19,7 +19,7 @@ declare const __APP_VERSION__: string;
   localStorage.setItem('app-version', __APP_VERSION__);
 }
 
-if ('serviceWorker' in navigator) {
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   // a new build took over an already-controlled page → offer a refresh
   const hadController = !!navigator.serviceWorker.controller;
   const showUpdateBanner = () => {

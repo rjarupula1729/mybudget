@@ -180,7 +180,9 @@ export default function App() {
       allSugs
         .filter(
           (s): s is typeof s & { level: Alert['level'] } =>
-            s.level === 'danger' || s.level === 'warn'
+            s.level === 'danger' ||
+            s.level === 'warn' ||
+            s.level === 'good'
         )
         .map((s) => ({
           level: s.level,

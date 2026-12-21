@@ -187,6 +187,11 @@ body {
   background: var(--soft-info);
 }
 
+.bell-item.bell-good {
+  border-left-color: var(--good);
+  background: var(--soft-good);
+}
+
 main {
   flex: 1;
   min-height: 0;
@@ -270,6 +275,10 @@ main {
   font-size: 10px;
   font-weight: 400;
   color: var(--muted);
+}
+
+.stat-line {
+  display: block;
 }
 
 .stat-link {

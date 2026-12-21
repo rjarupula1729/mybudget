@@ -14,7 +14,8 @@ import {
 } from '../utils';
 
 export default function MonthReview() {
-  const { expenses, incomes, emis, lents, settings } = useBudget();
+  const { expenses, incomes, emis, lents, goals, settings } =
+    useBudget();
   const c = settings.currency;
   const month = currentMonthKey();
   const prevM = shiftMonth(month, -1);
@@ -27,7 +28,12 @@ export default function MonthReview() {
   // same flow math as the dashboard boxes
   const income = incomeForMonth(month, incomes) + netBorrMonth(month, lents);
   const outflow = spent + netLentMonth(month, lents) + emiForMonth(month, emis);
-  const left = income - outflow;
+  // money put aside into goals is spent-from-the-pool → not Left
+  const goalAdds = goals
+    .flatMap((g) => g.history ?? [])
+    .filter((h) => monthKey(h.date) === month)
+    .reduce((a, h) => a + h.amount, 0);
+  const left = income - outflow - goalAdds;
 
   const byCat = new Map<string, number>();
   const prevCats = new Map<string, number>();
@@ -79,7 +85,7 @@ export default function MonthReview() {
       ) : (
         <div className="rev">
           <div className="rev-row">
-            <span className="muted">In / Out / Left</span>
+            <span className="muted">In / Out / Balance</span>
             <strong>
               {fmtCompact(income, c)} / {fmtCompact(outflow, c)} /{' '}
               <span
