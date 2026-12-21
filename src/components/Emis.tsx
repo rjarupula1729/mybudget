@@ -16,6 +16,7 @@ import {
   monthKey,
   monthLabel,
   monthsBetween,
+  monthShort,
   monthsUntil,
   ordinalNum,
   todayISO,
@@ -98,12 +99,24 @@ export default function Emis({
 
   const curM = currentMonthKey();
   const todayDay = Number(todayISO().slice(8, 10));
+  const started = (e: Emi) => monthKey(e.date) <= curM;
+  const paidNow = (e: Emi) => !!e.paidMonths?.includes(curM);
+  // installments left — monthsUntil counts the current month too, so for
+  // a future start it can exceed tenure; clamp to monthsBetween
+  const emiLen = (e: Emi) =>
+    e.endDate ? monthsBetween(e.date, e.endDate) : 0;
+  const emiLeft = (e: Emi) =>
+    e.endDate ? Math.min(monthsUntil(e.endDate), emiLen(e)) : 0;
+  const emiRemain = (e: Emi) =>
+    Math.max(emiLeft(e) - (paidNow(e) ? 1 : 0), 0);
 
   const active = emis.filter(isActive);
   const finished = emis.filter((e) => !isActive(e));
-  const monthlyTotal = active.reduce((a, e) => a + e.amount, 0);
+  const monthlyTotal = active
+    .filter(started)
+    .reduce((a, e) => a + e.amount, 0);
   const remainingTotal = active.reduce(
-    (a, e) => a + (e.endDate ? e.amount * monthsUntil(e.endDate) : 0),
+    (a, e) => a + e.amount * emiRemain(e),
     0
   );
   const hasOpenEnded = active.some((e) => !e.endDate);
@@ -348,26 +361,19 @@ export default function Emis({
       )}
 
       {active.map((e) => {
-        const left = e.endDate ? monthsUntil(e.endDate) : 0;
+        const upcoming = !started(e);
+        const remaining = emiRemain(e);
+        const paidN = emiLen(e) - remaining;
         const dueDay = Math.min(
           new Date(e.date + 'T00:00:00').getDate(),
           daysInMonth(curM)
         );
-        const isPaid = !!e.paidMonths?.includes(curM);
-        const isDue = todayDay >= dueDay;
+        const isPaid = paidNow(e);
+        // open the mark flow a day ahead of the debit day
+        const isDue = todayDay >= dueDay - 1;
         const paidHist = [...(e.paidMonths ?? [])].sort().reverse();
         const paidPct = e.endDate
-          ? Math.min(
-              100,
-              Math.max(
-                0,
-                Math.round(
-                  ((monthsBetween(e.date, e.endDate) - left) /
-                    monthsBetween(e.date, e.endDate)) *
-                    100
-                )
-              )
-            )
+          ? Math.min(100, Math.round((paidN / emiLen(e)) * 100))
           : null;
         return (
           <div className="card" key={e.id} id={`emi-${e.id}`}>
@@ -384,23 +390,27 @@ export default function Emis({
               <div className="emi-right">
                 <button
                   className={`btn mini paid-pill${isPaid ? ' ok' : ''}`}
-                  title={`Tap to ${isPaid ? 'unmark' : 'mark'} paid for ${monthLabel(curM)}`}
+                  title={
+                    upcoming
+                      ? `First debit ${monthLabel(monthKey(e.date))}`
+                      : `Tap to ${isPaid ? 'unmark' : 'mark'} paid for ${monthLabel(curM)}`
+                  }
+                  disabled={upcoming || (!isPaid && !isDue)}
                   onClick={() =>
                     isPaid ? unmarkPaid(e) : setMarkFor(e.id)
                   }
                 >
-                  {isPaid
-                    ? 'Paid ✓'
-                    : isDue
-                      ? 'Mark paid'
-                      : `Due ${ordinalNum(dueDay)}`}
+                  {upcoming
+                    ? `Starts ${monthShort(monthKey(e.date))}`
+                    : isPaid
+                      ? 'Paid ✓'
+                      : isDue
+                        ? 'Mark paid'
+                        : `Due ${ordinalNum(dueDay)}`}
                 </button>
                 <span className={`badge${isPaid ? ' badge-paid' : ''}`}>
                   {e.endDate
-                    ? `${
-                        monthsBetween(e.date, e.endDate) -
-                        Math.max(left - (isPaid ? 1 : 0), 0)
-                      } paid · ${Math.max(left - (isPaid ? 1 : 0), 0)} left`
+                    ? `${paidN} paid · ${remaining} left`
                     : isPaid
                       ? 'Paid'
                       : 'Ongoing'}
@@ -449,7 +459,8 @@ export default function Emis({
                   <div style={{ width: `${paidPct}%` }} />
                 </div>
                 <div className="muted small">
-                  {paidPct}% paid · {fmtMoney(e.amount * left, c)} remaining
+                  {paidPct}% paid · {fmtMoney(e.amount * remaining, c)}{' '}
+                  remaining
                 </div>
               </>
             )}

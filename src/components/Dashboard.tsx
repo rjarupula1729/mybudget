@@ -76,7 +76,9 @@ export default function Dashboard({
   const income = incomeForMonth(month, incomes);
   const spent = monthExp.reduce((a, e) => a + e.amount, 0);
   const activeEmis = emis.filter(
-    (e) => !e.endDate || monthsUntil(e.endDate) > 0
+    (e) =>
+      monthKey(e.date) <= month &&
+      (!e.endDate || monthsUntil(e.endDate) > 0)
   );
   const emiTotal = activeEmis.reduce((a, e) => a + e.amount, 0);
   // only EMIs already debited (or marked paid) count against this month
