@@ -39,7 +39,8 @@ export default function InterestCalc({
   const [mode, setMode] = useState<'si' | 'ci' | null>(null);
 
   const p = parseFloat(amt);
-  const r = parseFloat(rate);
+  // blank/invalid rate → 0% — friendly lend/borrow, principal only
+  const r = Math.max(0, parseFloat(rate) || 0);
   const days = Math.floor(
     (new Date(payDate + 'T00:00:00').getTime() -
       new Date(since + 'T00:00:00').getTime()) /
@@ -47,7 +48,7 @@ export default function InterestCalc({
   );
   const years = days / 365;
   const res =
-    mode && p > 0 && !isNaN(r) && r >= 0 && days > 0
+    mode && p > 0 && days > 0
       ? {
           i:
             mode === 'si'
@@ -161,7 +162,8 @@ export default function InterestCalc({
           <>
             Interest {fmtMoney(res.i, c)} · total {fmtMoney(p + res.i, c)}{' '}
             over {spanLabel(res.days)}
-            {mode === 'ci' && ' (compounded yearly)'}
+            {r === 0 && ' · friendly'}
+            {mode === 'ci' && r > 0 && ' (compounded yearly)'}
           </>
         ) : (
           'Set rate + pay date, pick Simple or Compound.'

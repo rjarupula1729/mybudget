@@ -147,9 +147,23 @@ function drawCard(d: DueCardData): HTMLCanvasElement {
 }
 
 /** Draws the due card as a PNG and shares it through the native
-    sheet (WhatsApp receives it as an image). Falls back to the
-    text card when file sharing isn't supported. */
+    sheet (WhatsApp receives it as an image). When files can't be
+    shared, the same sheet carries the text card; without the Web
+    Share API the card downloads and the text card opens in WhatsApp. */
 export async function shareDueImage(d: DueCardData, fallbackText: string) {
+  const nav = navigator as Navigator & {
+    canShare?: (data: { files?: File[] }) => boolean;
+    share?: (data: {
+      files?: File[];
+      title?: string;
+      text?: string;
+    }) => Promise<void>;
+  };
+  const nativeShare = typeof nav.share === 'function';
+  // no Web Share API → the wa.me fallback needs a tab opened during the
+  // click gesture, before the async canvas work, or it gets popup-blocked
+  const fallbackWin = nativeShare ? null : window.open('', '_blank');
+
   let blob: Blob | null = null;
   try {
     blob = await new Promise<Blob | null>((r) =>
@@ -158,30 +172,40 @@ export async function shareDueImage(d: DueCardData, fallbackText: string) {
   } catch {
     blob = null;
   }
-  if (blob) {
-    const file = new File([blob], d.fileName, { type: 'image/png' });
-    const nav = navigator as Navigator & {
-      canShare?: (data: { files?: File[] }) => boolean;
-      share?: (data: {
-        files?: File[];
-        title?: string;
-        text?: string;
-      }) => Promise<void>;
-    };
-    if (nav.canShare?.({ files: [file] }) && nav.share) {
-      try {
-        await nav.share({ files: [file], title: d.title, text: d.note });
-        return;
-      } catch (err) {
-        if ((err as Error).name === 'AbortError') return; // user cancelled
+
+  if (nativeShare) {
+    if (blob) {
+      const file = new File([blob], d.fileName, { type: 'image/png' });
+      if (nav.canShare?.({ files: [file] }) !== false) {
+        try {
+          await nav.share!({
+            files: [file],
+            title: d.title,
+            text: d.note,
+          });
+          return;
+        } catch (err) {
+          if ((err as Error).name === 'AbortError') return; // user cancelled
+        }
       }
     }
-    // no file share → download the image, then open the text card
+    // files unsupported or failed → share the text card via the same sheet
+    try {
+      await nav.share!({ title: d.title, text: fallbackText });
+      return;
+    } catch (err) {
+      if ((err as Error).name === 'AbortError') return;
+    }
+  }
+
+  // no usable share → keep the image as a download, send the text card
+  if (blob) {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = d.fileName;
     a.click();
     URL.revokeObjectURL(a.href);
   }
-  shareWhatsApp(fallbackText);
+  if (fallbackWin) fallbackWin.location.href = `https://wa.me/?text=${encodeURIComponent(fallbackText)}`;
+  else shareWhatsApp(fallbackText);
 }
