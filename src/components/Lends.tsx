@@ -21,6 +21,12 @@ function remindEvery(l: Lent): number {
   return (l.rate ?? 0) > 0 ? REMIND_INTEREST : REMIND_FRIENDLY;
 }
 
+// a ping point passed and this cycle isn't deferred via "Later"
+function pingDue(l: Lent): boolean {
+  const c = Math.floor(daysSinceISO(l.date) / remindEvery(l));
+  return c >= 1 && (l.snoozeCycle ?? 0) < c;
+}
+
 const daysSince = daysSinceISO;
 const outstanding = lentOutstanding;
 
@@ -106,9 +112,7 @@ export default function Lends({
   const settled = lentOut.filter((l) => outstanding(l) <= 0);
   const totalOut = active.reduce((a, l) => a + outstanding(l), 0);
   const totalInt = active.reduce((a, l) => a + lentAccrued(l), 0);
-  const dueFollowUp = active.filter(
-    (l) => daysSince(l.date) >= remindEvery(l)
-  ).length;
+  const dueFollowUp = active.filter(pingDue).length;
 
   const people = [
     ...lentOut
@@ -119,6 +123,7 @@ export default function Lends({
           n: 0,
           settled: 0,
           due: false,
+          snoozed: false,
           hasRate: false,
           cash: false,
           online: false,
@@ -127,7 +132,9 @@ export default function Lends({
         if (out > 0) {
           p.out += out;
           p.n += 1;
-          if (daysSince(l.date) >= remindEvery(l)) p.due = true;
+          if (pingDue(l)) p.due = true;
+          else if (daysSince(l.date) >= remindEvery(l))
+            p.snoozed = true;
         } else {
           p.settled += 1;
         }
@@ -148,6 +155,7 @@ export default function Lends({
           n: number;
           settled: number;
           due: boolean;
+          snoozed: boolean;
           hasRate: boolean;
           cash: boolean;
           online: boolean;
@@ -308,6 +316,90 @@ export default function Lends({
     ? settled.filter((l) => l.person === personView)
     : [];
 
+  const addForm = addOpen && (
+    <details
+      className="card collapse"
+      open
+      onToggle={(e) => setAddOpen(e.currentTarget.open)}
+    >
+      <summary>
+        <h3>Lend money</h3>
+      </summary>
+      <form className="form" onSubmit={submit}>
+        <input
+          type="text"
+          placeholder="Person's name"
+          value={person}
+          onChange={(e) => setPerson(e.target.value)}
+          required
+        />
+        <div className="form-row">
+          <input
+            type="number"
+            inputMode="decimal"
+            min="0"
+            step="1"
+            placeholder={`Amount (${c})`}
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+            required
+          />
+          <input
+            type="date"
+            value={date}
+            onChange={(e) => setDate(e.target.value)}
+            required
+          />
+        </div>
+        <div className="form-row">
+          <input
+            type="text"
+            placeholder="Note (optional)"
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+          />
+          <input
+            type="number"
+            inputMode="decimal"
+            min="0"
+            step="0.1"
+            placeholder="Interest %/yr (optional)"
+            value={rate}
+            onChange={(e) => setRate(e.target.value)}
+            aria-label="Interest rate per year"
+          />
+        </div>
+        <div className="chart-toggle">
+          <span className="muted small" style={{ alignSelf: 'center' }}>
+            Given via
+          </span>
+          {(['cash', 'online'] as const).map((m) => (
+            <button
+              key={m}
+              type="button"
+              className={`ct-btn${payMode === m ? ' active' : ''}`}
+              onClick={() => setPayMode(m)}
+            >
+              {m === 'cash' ? '💵 Cash' : '📱 Online'}
+            </button>
+          ))}
+        </div>
+        <div className="btn-row">
+          <button className="btn mini" type="submit" disabled={!payMode}>
+            Add lent
+          </button>
+          <button
+            className="btn mini"
+            type="button"
+            onClick={() => setAddOpen(false)}
+          >
+            Cancel
+          </button>
+        </div>
+      </form>
+    </details>
+  );
+
   return (
     <>
       {personView === null && (
@@ -347,93 +439,7 @@ export default function Lends({
         </>
       )}
 
-      {addOpen && (
-        <details
-          className="card collapse"
-          open
-          onToggle={(e) => setAddOpen(e.currentTarget.open)}
-        >
-          <summary>
-            <h3>Lend money</h3>
-          </summary>
-        <form className="form" onSubmit={submit}>
-          <input
-            type="text"
-            placeholder="Person's name"
-            value={person}
-            onChange={(e) => setPerson(e.target.value)}
-            required
-          />
-          <div className="form-row">
-            <input
-              type="number"
-              inputMode="decimal"
-              min="0"
-              step="1"
-              placeholder={`Amount (${c})`}
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              required
-            />
-            <input
-              type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              required
-            />
-          </div>
-          <div className="form-row">
-            <input
-              type="text"
-              placeholder="Note (optional)"
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-            />
-            <input
-              type="number"
-              inputMode="decimal"
-              min="0"
-              step="0.1"
-              placeholder="Interest %/yr (optional)"
-              value={rate}
-              onChange={(e) => setRate(e.target.value)}
-              aria-label="Interest rate per year"
-            />
-          </div>
-          <div className="chart-toggle">
-            <span className="muted small" style={{ alignSelf: 'center' }}>
-              Given via
-            </span>
-            {(['cash', 'online'] as const).map((m) => (
-              <button
-                key={m}
-                type="button"
-                className={`ct-btn${payMode === m ? ' active' : ''}`}
-                onClick={() => setPayMode(m)}
-              >
-                {m === 'cash' ? '💵 Cash' : '📱 Online'}
-              </button>
-            ))}
-          </div>
-          <div className="btn-row">
-            <button
-              className="btn mini"
-              type="submit"
-              disabled={!payMode}
-            >
-              Add lent
-            </button>
-            <button
-              className="btn mini"
-              type="button"
-              onClick={() => setAddOpen(false)}
-            >
-              Cancel
-            </button>
-          </div>
-        </form>
-        </details>
-      )}
+      {personView === null && addForm}
 
       {personView === null && lentOut.length === 0 && (
         <p className="muted center">Nothing lent to anyone yet.</p>
@@ -492,7 +498,19 @@ export default function Lends({
                   </small>
                 </span>
               </div>
-              {p.due && <span className="badge badge-warn">follow-up</span>}
+              {p.due && (
+                <span
+                  className="badge badge-warn"
+                  title="Follow-up due"
+                >
+                  🔔
+                </span>
+              )}
+              {!p.due && p.snoozed && (
+                <span className="badge" title="Snoozed — next cycle">
+                  🔕
+                </span>
+              )}
               <span className="amt" style={{ color: 'var(--good)' }}>
                 {fmtMoney(p.out, c)} ›
               </span>
@@ -520,6 +538,7 @@ export default function Lends({
               Share
             </button>
           </div>
+          {addForm}
           <div className="card stat" style={{ flexDirection: 'row', gap: 0 }}>
             <div>
               <span className="stat-label">{personView} · lent</span>
@@ -566,6 +585,7 @@ export default function Lends({
         const every = remindEvery(l);
         const cycle = Math.floor(days / every);
         const due = cycle >= 1;
+        const snoozed = due && (l.snoozeCycle ?? 0) >= cycle;
         const nextIn = every - (days % every);
         return (
           <div className="card" key={l.id} id={`lent-${l.id}`}>
@@ -597,14 +617,25 @@ export default function Lends({
                 </div>
               </div>
               <div className="emi-right">
-                <span className={`badge ${due ? 'badge-warn' : ''}`}>
-                  {due
-                    ? `follow-up #${cycle} due`
-                    : every === REMIND_INTEREST
-                      ? `mo ${Math.floor(days / 30)} · next in ~${Math.ceil(
-                          nextIn / 30
-                        )}mo`
-                      : `day ${days} · next in ${nextIn}d`}
+                <span
+                  className={`badge ${
+                    due && !snoozed ? 'badge-warn' : ''
+                  }`}
+                  title={
+                    snoozed ? 'Snoozed — next follow-up cycle' : undefined
+                  }
+                >
+                  {snoozed
+                    ? every === REMIND_INTEREST
+                      ? `🕕 next in ~${Math.ceil(nextIn / 30)}mo`
+                      : `🕕 next in ${nextIn}d`
+                    : due
+                      ? `🔔 #${cycle} due`
+                      : every === REMIND_INTEREST
+                        ? `mo ${Math.floor(days / 30)} · next in ~${Math.ceil(
+                            nextIn / 30
+                          )}mo`
+                        : `day ${days} · next in ${nextIn}d`}
                 </span>
                 <button
                   className="btn icon"

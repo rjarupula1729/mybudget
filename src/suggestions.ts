@@ -364,7 +364,10 @@ export function buildSuggestions(
     const days = Math.floor(
       (Date.now() - new Date(l.date + 'T00:00:00').getTime()) / 86_400_000
     );
-    if (days < 15) continue;
+    // friendly cadence 15d, interest ~6mo — snoozed cycles stay quiet
+    const period = (l.rate ?? 0) > 0 ? 180 : 15;
+    const cycle = Math.floor(days / period);
+    if (cycle < 1 || (l.snoozeCycle ?? 0) >= cycle) continue;
     if (l.borrowed)
       s.push({
         level: 'warn',
@@ -379,7 +382,7 @@ export function buildSuggestions(
         tab: 'emis',
         sect: 'lent',
         targetId: `lent-${l.id}`,
-        text: `${fmtMoney(pending, c)} owed by ${l.person} — ${days} days since lent (follow-up #${Math.floor(days / 15)} due).`,
+        text: `${fmtMoney(pending, c)} owed by ${l.person} — ${days} days since lent (follow-up #${cycle} due).`,
       });
   }
 

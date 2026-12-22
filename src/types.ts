@@ -68,6 +68,7 @@ export interface Lent {
   mode?: 'cash' | 'online'; // how the principal moved — given (lent) / received (borrowed)
   rate?: number; // annual interest % — set = lend-by-interest (6mo follow-ups), unset = friendly loan (15d)
   proof?: string; // data URL — proof image, downscaled
+  snoozeCycle?: number; // "remind later" — follow-up index deferred to the next ping point
 }
 
 export interface Settings {

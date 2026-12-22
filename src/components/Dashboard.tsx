@@ -67,6 +67,7 @@ export default function Dashboard({
     settings,
     addGoal,
     updateGoal,
+    updateLent,
   } = useBudget();
   const [view, setView] = useState<View>('all');
   const [chartType, setChartType] = useState<'bar' | 'line' | 'daily'>(
@@ -170,6 +171,7 @@ export default function Dashboard({
       d: number;
       late?: boolean;
       go: DueNav;
+      snooze?: { id: string; cycle: number };
     }[] = [];
     const tag = (d: number) =>
       d === 0 ? 'today' : d === 1 ? 'tomorrow' : `in ${d}d`;
@@ -257,28 +259,32 @@ export default function Dashboard({
       const lbl = l.borrowed
         ? `Repay ${l.person}`
         : `${l.person} follow-up`;
-      if (days >= period) {
-        // a ping point passed and it's still unpaid — stays till settled
-        const ago = days % period;
+      // snoozed → aim at the next cycle's ping point instead
+      const dueCycle = Math.max(1, Math.floor(days / period));
+      const target =
+        (l.snoozeCycle ?? 0) >= dueCycle ? dueCycle + 1 : dueCycle;
+      const d = target * period - days;
+      if (d > 7) continue;
+      const snooze = { id: l.id, cycle: dueCycle };
+      if (d < 0)
         items.push({
           label: lbl,
           amt: pending,
-          when: ago === 0 ? 'today' : `${ago}d overdue`,
-          d: -ago,
-          late: ago > 0,
+          when: `${-d}d overdue`,
+          d,
+          late: true,
           go,
+          snooze,
         });
-      } else {
-        const d = period - days;
-        if (d <= 7)
-          items.push({
-            label: lbl,
-            amt: pending,
-            when: tag(d),
-            d,
-            go,
-          });
-      }
+      else
+        items.push({
+          label: lbl,
+          amt: pending,
+          when: tag(d),
+          d,
+          go,
+          snooze,
+        });
     }
     return items.sort((a, b) => a.d - b.d);
   }, [activeEmis, recurring, lents, month]);
@@ -866,6 +872,20 @@ export default function Dashboard({
                   </small>
                 </span>
               </div>
+              {it.snooze && (
+                <button
+                  className="btn mini"
+                  title="Remind at the next follow-up cycle"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    updateLent(it.snooze!.id, {
+                      snoozeCycle: it.snooze!.cycle,
+                    });
+                  }}
+                >
+                  🕕 Later
+                </button>
+              )}
               <span className="amt amt-go">
                 {fmtCompact(it.amt, c)} ›
               </span>

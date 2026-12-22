@@ -60,6 +60,8 @@ export default function App() {
     init.shared || init.quick ? 'expenses' : 'dashboard'
   );
   const [bellOpen, setBellOpen] = useState(false);
+  // alerts tapped this session — "saw it", don't repeat until reload
+  const [seenAlerts, setSeenAlerts] = useState<Set<string>>(new Set());
   const [revOpen, setRevOpen] = useState(false);
   const [yearOpen, setYearOpen] = useState(false);
   const [emiSect, setEmiSect] = useState<EmiSect>('emi');
@@ -77,6 +79,7 @@ export default function App() {
     settings,
     trash,
     undoDelete,
+    updateLent,
   } = useBudget();
 
   // theme: system | light | dark — applied to <html>, follows OS in system mode
@@ -198,6 +201,7 @@ export default function App() {
         .sort((a, b) => LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level]),
     [allSugs]
   );
+  const visibleAlerts = alerts.filter((a) => !seenAlerts.has(a.text));
 
   if (locked) return <Lock onUnlock={() => setLocked(false)} />;
 
@@ -277,8 +281,8 @@ export default function App() {
               <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
               <path d="M13.73 21a2 2 0 0 1-3.46 0" />
             </svg>
-            {alerts.length > 0 && (
-              <span className="bell-dot">{alerts.length}</span>
+            {visibleAlerts.length > 0 && (
+              <span className="bell-dot">{visibleAlerts.length}</span>
             )}
           </button>
         </div>
@@ -306,10 +310,10 @@ export default function App() {
         <>
           <div className="bell-backdrop" onClick={() => setBellOpen(false)} />
           <div className="bell-panel">
-            {alerts.length === 0 ? (
+            {visibleAlerts.length === 0 ? (
               <p className="muted small">All good — nothing needs attention.</p>
             ) : (
-              alerts.map((a, i) => (
+              visibleAlerts.map((a, i) => (
                 <button
                   key={i}
                   className={`bell-item bell-${a.level}`}
@@ -317,6 +321,37 @@ export default function App() {
                     setTab(a.tab);
                     if (a.sect) setEmiSect(a.sect);
                     setBellOpen(false);
+                    // tapped = seen: lend pings snooze to next cycle,
+                    // other alerts hide until reload
+                    const l = a.targetId?.startsWith('lent-')
+                      ? lents.find(
+                          (x) => x.id === a.targetId!.slice(5)
+                        )
+                      : null;
+                    if (l) {
+                      const period = (l.rate ?? 0) > 0 ? 180 : 15;
+                      const days = Math.floor(
+                        (Date.now() -
+                          new Date(
+                            l.date + 'T00:00:00'
+                          ).getTime()) /
+                          86_400_000
+                      );
+                      updateLent(l.id, {
+                        snoozeCycle: Math.max(
+                          1,
+                          Math.floor(days / period)
+                        ),
+                      });
+                      // deep-link into this person's detail like due rows
+                      setDueFocus({
+                        person: l.person,
+                        n: Date.now(),
+                      });
+                    } else {
+                      setSeenAlerts((s) => new Set(s).add(a.text));
+                      setDueFocus(null);
+                    }
                     if (a.targetId)
                       window.setTimeout(() => {
                         const el = document.getElementById(a.targetId!);
@@ -346,12 +381,14 @@ export default function App() {
             onOpenLedger={(s) => {
               setTab('emis');
               setEmiSect(s);
+              setDueFocus(null);
             }}
             onOpenDue={(n) => {
               setTab(n.tab);
               if (n.sect) setEmiSect(n.sect);
               if (n.person)
                 setDueFocus({ person: n.person, n: Date.now() });
+              else setDueFocus(null);
               if (n.targetId)
                 window.setTimeout(() => {
                   const el = document.getElementById(n.targetId!);
@@ -375,7 +412,11 @@ export default function App() {
         {tab === 'emis' && (
           <Emis
             sect={emiSect}
-            onSect={setEmiSect}
+            onSect={(s) => {
+              setEmiSect(s);
+              // manual tab switch — drop any pending due-card focus
+              setDueFocus(null);
+            }}
             focusPerson={dueFocus}
           />
         )}
@@ -387,7 +428,11 @@ export default function App() {
           <button
             key={t.id}
             className={tab === t.id ? 'tab active' : 'tab'}
-            onClick={() => setTab(t.id)}
+            onClick={() => {
+              setTab(t.id);
+              // manual navigation — drop any pending due-card focus
+              setDueFocus(null);
+            }}
           >
             {t.label}
           </button>

@@ -21,6 +21,12 @@ function remindEvery(l: Lent): number {
   return (l.rate ?? 0) > 0 ? REMIND_INTEREST : REMIND_FRIENDLY;
 }
 
+// a ping point passed and this cycle isn't deferred via "Later"
+function pingDue(l: Lent): boolean {
+  const c = Math.floor(daysSinceISO(l.date) / remindEvery(l));
+  return c >= 1 && (l.snoozeCycle ?? 0) < c;
+}
+
 const outstanding = lentOutstanding;
 const daysSince = daysSinceISO;
 
@@ -137,6 +143,7 @@ export default function Borrowed({
           n: 0,
           settled: 0,
           due: false,
+          snoozed: false,
           hasRate: false,
           cash: false,
           online: false,
@@ -145,7 +152,9 @@ export default function Borrowed({
         if (out > 0) {
           p.out += out;
           p.n += 1;
-          if (daysSince(l.date) >= remindEvery(l)) p.due = true;
+          if (pingDue(l)) p.due = true;
+          else if (daysSince(l.date) >= remindEvery(l))
+            p.snoozed = true;
         } else {
           p.settled += 1;
         }
@@ -166,6 +175,7 @@ export default function Borrowed({
           n: number;
           settled: number;
           due: boolean;
+          snoozed: boolean;
           hasRate: boolean;
           cash: boolean;
           online: boolean;
@@ -298,6 +308,86 @@ export default function Borrowed({
     ? settled.filter((l) => l.person === personView)
     : [];
 
+  const addForm = addOpen && (
+    <details
+      className="card collapse"
+      open
+      onToggle={(e) => setAddOpen(e.currentTarget.open)}
+    >
+      <summary>
+        <h3>Money you owe</h3>
+      </summary>
+      <p className="muted small">
+        Money you took from someone — track it and repay. Not counted in
+        expenses or income.
+      </p>
+      <form className="form" onSubmit={submit}>
+        <input
+          type="text"
+          placeholder="Person's name"
+          value={person}
+          onChange={(e) => setPerson(e.target.value)}
+          required
+        />
+        <div className="form-row">
+          <input
+            type="number"
+            inputMode="decimal"
+            min="0"
+            step="1"
+            placeholder={`Amount (${c})`}
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+            required
+          />
+          <input
+            type="date"
+            value={date}
+            onChange={(e) => setDate(e.target.value)}
+            required
+          />
+        </div>
+        <input
+          type="number"
+          inputMode="decimal"
+          min="0"
+          step="0.1"
+          placeholder="Interest %/yr (optional)"
+          value={rate}
+          onChange={(e) => setRate(e.target.value)}
+          aria-label="Interest rate per year"
+        />
+        <div className="chart-toggle">
+          <span className="muted small" style={{ alignSelf: 'center' }}>
+            Received via
+          </span>
+          {(['cash', 'online'] as const).map((m) => (
+            <button
+              key={m}
+              type="button"
+              className={`ct-btn${payMode === m ? ' active' : ''}`}
+              onClick={() => setPayMode(m)}
+            >
+              {m === 'cash' ? '💵 Cash' : '📱 Online'}
+            </button>
+          ))}
+        </div>
+        <div className="btn-row">
+          <button className="btn mini" type="submit" disabled={!payMode}>
+            Add borrowed
+          </button>
+          <button
+            className="btn mini"
+            type="button"
+            onClick={() => setAddOpen(false)}
+          >
+            Cancel
+          </button>
+        </div>
+      </form>
+    </details>
+  );
+
   return (
     <>
       {personView === null && (
@@ -327,89 +417,7 @@ export default function Borrowed({
         </>
       )}
 
-      {addOpen && (
-        <details
-          className="card collapse"
-          open
-          onToggle={(e) => setAddOpen(e.currentTarget.open)}
-        >
-          <summary>
-            <h3>Money you owe</h3>
-          </summary>
-        <p className="muted small">
-          Money you took from someone — track it and repay. Not counted in
-          expenses or income.
-        </p>
-        <form className="form" onSubmit={submit}>
-          <input
-            type="text"
-            placeholder="Person's name"
-            value={person}
-            onChange={(e) => setPerson(e.target.value)}
-            required
-          />
-          <div className="form-row">
-            <input
-              type="number"
-              inputMode="decimal"
-              min="0"
-              step="1"
-              placeholder={`Amount (${c})`}
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              required
-            />
-            <input
-              type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              required
-            />
-          </div>
-          <input
-            type="number"
-            inputMode="decimal"
-            min="0"
-            step="0.1"
-            placeholder="Interest %/yr (optional)"
-            value={rate}
-            onChange={(e) => setRate(e.target.value)}
-            aria-label="Interest rate per year"
-          />
-          <div className="chart-toggle">
-            <span className="muted small" style={{ alignSelf: 'center' }}>
-              Received via
-            </span>
-            {(['cash', 'online'] as const).map((m) => (
-              <button
-                key={m}
-                type="button"
-                className={`ct-btn${payMode === m ? ' active' : ''}`}
-                onClick={() => setPayMode(m)}
-              >
-                {m === 'cash' ? '💵 Cash' : '📱 Online'}
-              </button>
-            ))}
-          </div>
-          <div className="btn-row">
-            <button
-              className="btn mini"
-              type="submit"
-              disabled={!payMode}
-            >
-              Add borrowed
-            </button>
-            <button
-              className="btn mini"
-              type="button"
-              onClick={() => setAddOpen(false)}
-            >
-              Cancel
-            </button>
-          </div>
-        </form>
-        </details>
-      )}
+      {personView === null && addForm}
 
       {personView === null &&
         active.length === 0 &&
@@ -470,7 +478,19 @@ export default function Borrowed({
                   </small>
                 </span>
               </div>
-              {p.due && <span className="badge badge-warn">follow-up</span>}
+              {p.due && (
+                <span
+                  className="badge badge-warn"
+                  title="Follow-up due"
+                >
+                  🔔
+                </span>
+              )}
+              {!p.due && p.snoozed && (
+                <span className="badge" title="Snoozed — next cycle">
+                  🔕
+                </span>
+              )}
               <span className="amt" style={{ color: 'var(--danger)' }}>
                 {fmtMoney(p.out, c)} ›
               </span>
@@ -498,6 +518,7 @@ export default function Borrowed({
               Share
             </button>
           </div>
+          {addForm}
           <div className="card stat" style={{ flexDirection: 'row', gap: 0 }}>
             <div>
               <span className="stat-label">{personView} · took</span>
@@ -544,6 +565,7 @@ export default function Borrowed({
         const every = remindEvery(l);
         const cycle = Math.floor(days / every);
         const due = cycle >= 1;
+        const snoozed = due && (l.snoozeCycle ?? 0) >= cycle;
         const nextIn = every - (days % every);
         return (
           <div className="card" key={l.id} id={`lent-${l.id}`}>
@@ -574,14 +596,25 @@ export default function Borrowed({
                 </div>
               </div>
               <div className="emi-right">
-                <span className={`badge${due ? ' badge-warn' : ''}`}>
-                  {due
-                    ? `follow-up #${cycle} due`
-                    : every === REMIND_INTEREST
-                      ? `mo ${Math.floor(days / 30)} · next in ~${Math.ceil(
-                          nextIn / 30
-                        )}mo`
-                      : `day ${days} · next in ${nextIn}d`}
+                <span
+                  className={`badge${
+                    due && !snoozed ? ' badge-warn' : ''
+                  }`}
+                  title={
+                    snoozed ? 'Snoozed — next follow-up cycle' : undefined
+                  }
+                >
+                  {snoozed
+                    ? every === REMIND_INTEREST
+                      ? `🕕 next in ~${Math.ceil(nextIn / 30)}mo`
+                      : `🕕 next in ${nextIn}d`
+                    : due
+                      ? `🔔 #${cycle} due`
+                      : every === REMIND_INTEREST
+                        ? `mo ${Math.floor(days / 30)} · next in ~${Math.ceil(
+                            nextIn / 30
+                          )}mo`
+                        : `day ${days} · next in ${nextIn}d`}
                 </span>
                 <button
                   className="btn icon"
