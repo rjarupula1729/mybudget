@@ -69,6 +69,9 @@ export default function Dashboard({
     goals,
     lents,
     recurring,
+    reminders,
+    addReminder,
+    deleteReminder,
     settings,
     addGoal,
     updateGoal,
@@ -80,6 +83,8 @@ export default function Dashboard({
   );
   const [dailyMonth, setDailyMonth] = useState(currentMonthKey());
   const [applied, setApplied] = useState<string[]>([]);
+  const [remDate, setRemDate] = useState(todayISO());
+  const [remNote, setRemNote] = useState('');
   const c = settings.currency;
   const month = currentMonthKey();
 
@@ -315,6 +320,38 @@ export default function Dashboard({
     }
     return n;
   }, [monthExp, moneyIn, month]);
+
+  // no-spend streak — consecutive clean days ending yesterday, with the
+  // all-time best kept on-device (Duolingo-style motivator)
+  const noSpend = useMemo(() => {
+    const spent = new Set(
+      expenses.filter((e) => e.note !== 'EMI').map((e) => e.date)
+    );
+    const minDate = expenses.reduce(
+      (m, e) => (e.date < m ? e.date : m),
+      '9999'
+    );
+    const now = new Date();
+    let n = 0;
+    for (let i = 1; i <= 500; i++) {
+      const t = new Date(
+        now.getFullYear(),
+        now.getMonth(),
+        now.getDate() - i
+      );
+      const iso = `${t.getFullYear()}-${String(
+        t.getMonth() + 1
+      ).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+      if (iso < minDate || spent.has(iso)) break;
+      n++;
+    }
+    const best = Math.max(
+      n,
+      Number(localStorage.getItem('mb:nospend-best') ?? 0)
+    );
+    localStorage.setItem('mb:nospend-best', String(best));
+    return { n, best };
+  }, [expenses]);
 
   const slice = (entries: [string, number][]): Slice[] =>
     entries
@@ -730,6 +767,14 @@ export default function Dashboard({
       <div className="greet-row">
         <h2 className="page-title">{greeting}</h2>
         <span className="greet-right">
+          {noSpend.n >= 2 && (
+            <span
+              className="badge"
+              title={`Best streak: ${noSpend.best} days`}
+            >
+              🚫💸 {noSpend.n}d no-spend
+            </span>
+          )}
           <span className="muted sub-title">
             {monthShort(month)} overview
           </span>
@@ -1180,44 +1225,104 @@ export default function Dashboard({
         )}
       </div>
 
-      {dueSoon.length > 0 && (
-        <div className="card">
-          <h3>Needs attention</h3>
-          {dueSoon.map((it, i) => (
-            <div
-              className="row row-link"
-              key={`${it.label}-${i}`}
-              onClick={() => onOpenDue(it.go)}
-            >
-              <div className="row-main">
-                <span className="row-note">
-                  {it.label}{' '}
-                  <small className={it.late ? 'due-late' : 'muted'}>
-                    · {it.when}
-                  </small>
-                </span>
-              </div>
-              {it.snooze && (
-                <button
-                  className="btn mini"
-                  title="Remind at the next follow-up cycle"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    updateLent(it.snooze!.id, {
-                      snoozeCycle: it.snooze!.cycle,
-                    });
-                  }}
-                >
-                  🕕 Later
-                </button>
-              )}
-              <span className="amt amt-go">
-                {fmtCompact(it.amt, c)} ›
+      <div className="card">
+        <h3>Needs attention</h3>
+        {dueSoon.length === 0 && reminders.length === 0 && (
+          <p className="muted">Nothing pending — all clear.</p>
+        )}
+        {dueSoon.map((it, i) => (
+          <div
+            className="row row-link"
+            key={`${it.label}-${i}`}
+            onClick={() => onOpenDue(it.go)}
+          >
+            <div className="row-main">
+              <span className="row-note">
+                {it.label}{' '}
+                <small className={it.late ? 'due-late' : 'muted'}>
+                  · {it.when}
+                </small>
               </span>
             </div>
-          ))}
+            {it.snooze && (
+              <button
+                className="btn mini"
+                title="Remind at the next follow-up cycle"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  updateLent(it.snooze!.id, {
+                    snoozeCycle: it.snooze!.cycle,
+                  });
+                }}
+              >
+                🕕 Later
+              </button>
+            )}
+            <span className="amt amt-go">
+              {fmtCompact(it.amt, c)} ›
+            </span>
+          </div>
+        ))}
+        {[...reminders]
+          .sort((a, b) => a.date.localeCompare(b.date))
+          .map((r) => {
+            const d = daysUntil(r.date);
+            const when =
+              d === 0
+                ? 'today'
+                : d === 1
+                  ? 'tomorrow'
+                  : d > 1
+                    ? `in ${d}d`
+                    : `${-d}d ago`;
+            return (
+              <div className="row" key={r.id}>
+                <div className="row-main">
+                  <span className="row-note">
+                    {r.note}{' '}
+                    <small className={d < 0 ? 'due-late' : 'muted'}>
+                      · {when}
+                    </small>
+                  </span>
+                </div>
+                <button
+                  className="btn icon"
+                  aria-label="Dismiss reminder"
+                  onClick={() => deleteReminder(r.id)}
+                >
+                  ×
+                </button>
+              </div>
+            );
+          })}
+        <div className="rem-bar">
+          <input
+            type="date"
+            aria-label="Reminder date"
+            value={remDate}
+            onChange={(e) => setRemDate(e.target.value)}
+          />
+          <input
+            type="text"
+            placeholder="Remind me to…"
+            value={remNote}
+            onChange={(e) => setRemNote(e.target.value)}
+          />
+          <button
+            className="btn mini"
+            disabled={!remNote.trim()}
+            onClick={() => {
+              addReminder({
+                date: remDate || todayISO(),
+                note: remNote.trim(),
+              });
+              setRemNote('');
+            }}
+          >
+            + Add
+          </button>
         </div>
-      )}
+      </div>
 
       <div className="card">
         <h3>Where to control</h3>

@@ -11,6 +11,7 @@ import {
   borrOutMonth,
   lentInMonth,
   lentOutMonth,
+  monthLabel,
   ordinalNum,
   shiftMonth,
 } from '../utils';
@@ -85,6 +86,47 @@ export default function MonthReview() {
   const noSpendDays = curDaily.filter((v) => v === 0).length;
 
   const prevDiff = spent - prevSpent;
+
+  // regret / worth self-tags → the month's mood report
+  const regrets = monthExp.filter((e) => e.mood === 'regret');
+  const regAmt = regrets.reduce((a, e) => a + e.amount, 0);
+  const regCatMap = new Map<string, number>();
+  for (const e of regrets)
+    regCatMap.set(
+      e.category,
+      (regCatMap.get(e.category) ?? 0) + e.amount
+    );
+  const regTop = [...regCatMap.entries()].sort((a, b) => b[1] - a[1])[0];
+  const worthAmt = monthExp
+    .filter((e) => e.mood === 'worth')
+    .reduce((a, e) => a + e.amount, 0);
+
+  const shareWrap = () => {
+    const savedPct =
+      income > 0 ? `${Math.round((left / income) * 100)}% saved` : '—';
+    void import('../shareCard').then((s) =>
+      s.shareWrapped({
+        month: monthLabel(month),
+        spent: fmtCompact(spent, c),
+        income: fmtCompact(income, c),
+        left: fmtCompact(left, c),
+        topCat:
+          spent > 0
+            ? `${topCat} · ${Math.round((topAmt / spent) * 100)}%`
+            : '—',
+        biggest: biggest
+          ? `${fmtCompact(biggest.amount, c)} · ${biggest.category} · ${ordinalNum(
+              new Date(biggest.date + 'T00:00:00').getDate()
+            )}`
+          : '—',
+        avgPerDay: `${fmtCompact(Math.round(spent / todayNum), c)}/day`,
+        noSpend: noSpendDays,
+        entries: monthExp.length,
+        savedPct,
+        fileName: `wrapped-${month}.png`,
+      })
+    );
+  };
 
   return (
     <>
@@ -165,8 +207,32 @@ export default function MonthReview() {
                   /day · {noSpendDays} no-spend of {todayNum}
                 </strong>
               </div>
+              {regAmt > 0 && (
+                <div className="rev-row">
+                  <span className="muted">Regretted 😤</span>
+                  <strong style={{ color: 'var(--warn)' }}>
+                    {fmtCompact(regAmt, c)}
+                    {regTop
+                      ? ` · mostly ${regTop[0]}`
+                      : ''}
+                  </strong>
+                </div>
+              )}
+              {worthAmt > 0 && (
+                <div className="rev-row">
+                  <span className="muted">Worth it 😌</span>
+                  <strong>{fmtCompact(worthAmt, c)}</strong>
+                </div>
+              )}
             </>
           )}
+          <button
+            className="btn mini"
+            style={{ marginTop: 10 }}
+            onClick={shareWrap}
+          >
+            ✨ Share {monthShort(month)} Wrapped
+          </button>
         </div>
       )}
     </>

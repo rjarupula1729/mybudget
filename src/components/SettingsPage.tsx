@@ -6,7 +6,15 @@ import {
   type FormEvent,
 } from 'react';
 import { summarizeBackup, useBudget, type BackupSummary } from '../store';
-import { PIN_KEY, pinHash, pinIsSet } from './Lock';
+import {
+  BIO_KEY,
+  bioEnabled,
+  bioEnroll,
+  bioSupported,
+  PIN_KEY,
+  pinHash,
+  pinIsSet,
+} from './Lock';
 import {
   CATEGORIES,
   currentMonthKey,
@@ -47,6 +55,8 @@ export default function SettingsPage() {
   const [pinSet, setPinSet] = useState(pinIsSet);
   const [pinCur, setPinCur] = useState('');
   const [pinNew, setPinNew] = useState('');
+  const [bioOn, setBioOn] = useState(bioEnabled);
+  const [bioOk, setBioOk] = useState(false);
   const [installEvt, setInstallEvt] = useState<{
     prompt: () => Promise<void>;
   } | null>(null);
@@ -58,6 +68,7 @@ export default function SettingsPage() {
     };
     const onInstalled = () => setInstallEvt(null);
     window.addEventListener('beforeinstallprompt', onPrompt);
+    bioSupported().then(setBioOk);
     window.addEventListener('appinstalled', onInstalled);
     return () => {
       window.removeEventListener('beforeinstallprompt', onPrompt);
@@ -317,6 +328,30 @@ export default function SettingsPage() {
                         {pinSet ? 'Save' : 'Set lock'}
                       </button>
                     </div>
+                    {bioOk && pinSet && (
+                      <label className="check">
+                        <input
+                          type="checkbox"
+                          checked={bioOn}
+                          onChange={async (e) => {
+                            if (e.target.checked) {
+                              const ok = await bioEnroll();
+                              setBioOn(ok);
+                              setMsg(
+                                ok
+                                  ? 'Fingerprint unlock on — PIN stays as fallback.'
+                                  : 'Fingerprint not available here.'
+                              );
+                            } else {
+                              localStorage.removeItem(BIO_KEY);
+                              setBioOn(false);
+                              setMsg('Fingerprint unlock off.');
+                            }
+                          }}
+                        />
+                        Fingerprint unlock
+                      </label>
+                    )}
                   </div>
                 </div>
               </>

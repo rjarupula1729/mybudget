@@ -14,6 +14,7 @@ import type {
   Income,
   Lent,
   RecurringItem,
+  Reminder,
   SavingsGoal,
   Settings,
 } from './types';
@@ -129,6 +130,9 @@ interface BudgetState {
     note?: string
   ) => void;
   deleteLent: (id: string) => void;
+  reminders: Reminder[];
+  addReminder: (r: Omit<Reminder, 'id'>) => void;
+  deleteReminder: (id: string) => void;
   trash: { label: string; restore: () => void } | null;
   undoDelete: () => void;
   setSettings: (s: Settings) => void;
@@ -212,13 +216,25 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
     [],
     onSaveError
   );
+  const [reminders, setReminders, remReady] = usePersistent<Reminder[]>(
+    'mb:reminders',
+    [],
+    onSaveError
+  );
   const [settings, setSettingsState, sReady] = usePersistent<Settings>(
     'mb:settings',
     DEFAULT_SETTINGS,
     onSaveError
   );
   const ready =
-    exReady && inReady && emReady && gReady && rReady && lReady && sReady;
+    exReady &&
+    inReady &&
+    emReady &&
+    gReady &&
+    rReady &&
+    lReady &&
+    remReady &&
+    sReady;
 
   // undo-on-delete: the last deleted record sits here ~6s; restoring
   // re-inserts it at its original index
@@ -379,12 +395,26 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
           setLents((xs) => reinsert(xs, lents[i], i))
         );
     },
+    reminders,
+    addReminder: (r) =>
+      setReminders((xs) => [...xs, { ...r, id: uid() }]),
+    deleteReminder: (id) =>
+      setReminders((xs) => xs.filter((r) => r.id !== id)),
     trash,
     undoDelete,
     setSettings: setSettingsState,
     exportData: () =>
       JSON.stringify(
-        { expenses, incomes, emis, goals, recurring, lents, settings },
+        {
+          expenses,
+          incomes,
+          emis,
+          goals,
+          recurring,
+          lents,
+          reminders,
+          settings,
+        },
         null,
         2
       ),
@@ -404,6 +434,7 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
         if (Array.isArray(d.goals)) setGoals(d.goals);
         if (Array.isArray(d.recurring)) setRecurring(d.recurring);
         if (Array.isArray(d.lents)) setLents(d.lents);
+        if (Array.isArray(d.reminders)) setReminders(d.reminders);
         if (d.settings)
           setSettingsState({ ...DEFAULT_SETTINGS, ...d.settings });
         return true;

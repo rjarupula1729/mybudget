@@ -12,6 +12,7 @@ export interface Expense {
   amount: number;
   category: string;
   note: string;
+  mood?: 'regret' | 'worth'; // self-tag — regret shows up in the month report
 }
 
 export interface Emi {
@@ -50,6 +51,13 @@ export interface SavingsGoal {
   deadline?: string; // ISO yyyy-mm-dd
   account?: string; // where it's parked, e.g. ICICI, SBI
   history?: { date: string; amount: number; note?: string }[]; // contribution ledger
+  lockedUntil?: string; // ISO yyyy-mm-dd — committed not to spend till this date
+  lockBrokenAt?: string; // ISO yyyy-mm-dd — set if the lock was broken early
+  lockBreaks?: {
+    date: string; // ISO yyyy-mm-dd
+    amount: number; // how much was pulled out of the goal (0 = just unlocked)
+    reason: string; // why — emergency, planned spend, etc.
+  }[];
 }
 
 export interface Lent {
@@ -79,6 +87,12 @@ export interface Settings {
   theme?: 'system' | 'light' | 'dark';
 }
 
+export interface Reminder {
+  id: string;
+  date: string; // ISO yyyy-mm-dd — when it should ping
+  note: string; // what to remember, e.g. 'collect ₹5k from Raj'
+}
+
 export interface BudgetData {
   expenses: Expense[];
   incomes: Income[];
@@ -86,5 +100,6 @@ export interface BudgetData {
   goals: SavingsGoal[];
   recurring: RecurringItem[];
   lents: Lent[];
+  reminders?: Reminder[];
   settings: Settings;
 }

@@ -541,6 +541,29 @@ select:focus {
   min-width: 0;
 }
 
+.rem-bar {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.rem-bar input {
+  font-size: 11px;
+  padding: 3px 6px;
+  border-radius: 8px;
+  min-width: 0;
+}
+
+.rem-bar input[type='date'] {
+  flex: 0 0 auto;
+  width: 7em;
+}
+
+.rem-bar input[type='text'] {
+  flex: 1;
+}
+
 .row-main {
   display: flex;
   flex-direction: column;

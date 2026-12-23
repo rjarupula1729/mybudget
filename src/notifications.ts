@@ -1,5 +1,5 @@
 import { LocalNotifications } from '@capacitor/local-notifications';
-import type { Emi, Lent } from './types';
+import type { Emi, Lent, Reminder } from './types';
 import {
   fmtMoney,
   lentBalance,
@@ -18,7 +18,9 @@ const DAY_MS = 86_400_000;
 export async function scheduleReminders(
   emis: Emi[],
   lents: Lent[],
-  currency: string
+  currency: string,
+  reminders: Reminder[] = [],
+  digestBody?: string
 ) {
   try {
     const perm = await LocalNotifications.checkPermissions();
@@ -79,6 +81,37 @@ export async function scheduleReminders(
         id: id++,
         title: l.borrowed ? `Repay ${l.person}` : `${l.person} follow-up`,
         body: `${fmtMoney(pending, currency)} still pending — time to check in.`,
+        at,
+      });
+    }
+
+    // user reminders — morning of the chosen date
+    for (const r of reminders) {
+      const [y, m, d] = r.date.split('-').map(Number);
+      const at = new Date(y, m - 1, d, 9, 0, 0);
+      if (at.getTime() <= Date.now()) continue;
+      items.push({ id: id++, title: 'Reminder', body: r.note, at });
+    }
+
+    // weekly digest — next Sunday at 6pm
+    {
+      const now = new Date();
+      const at = new Date(
+        now.getFullYear(),
+        now.getMonth(),
+        now.getDate(),
+        18,
+        0,
+        0
+      );
+      at.setDate(at.getDate() + ((7 - at.getDay()) % 7));
+      if (at.getTime() <= now.getTime())
+        at.setDate(at.getDate() + 7);
+      items.push({
+        id: id++,
+        title: 'Weekly summary',
+        body:
+          digestBody ?? 'Open My Budget to see how the week went.',
         at,
       });
     }

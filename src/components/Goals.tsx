@@ -1,4 +1,9 @@
-import { useState, type FormEvent } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
 import { useBudget } from '../store';
 import type { SavingsGoal } from '../types';
 import {
@@ -21,6 +26,9 @@ function SavingCard({
   const c = settings.currency;
   const [topUp, setTopUp] = useState('');
   const [topNote, setTopNote] = useState('');
+  const [breaking, setBreaking] = useState(false);
+  const [brkAmt, setBrkAmt] = useState('');
+  const [brkReason, setBrkReason] = useState('');
   const hasTarget = goal.targetAmount > 0;
   const pct = hasTarget
     ? Math.min(100, Math.round((goal.savedAmount / goal.targetAmount) * 100))
@@ -29,6 +37,53 @@ function SavingCard({
 
   const history = goal.history ?? [];
   const lastEntry = history[history.length - 1];
+  const lastBreak = goal.lockBreaks?.[goal.lockBreaks.length - 1];
+  // months to claw back what was pulled out, at the required pace
+  const needPerMonth =
+    hasTarget && goal.deadline && monthsUntil(goal.deadline) > 0
+      ? (goal.targetAmount - goal.savedAmount) /
+        monthsUntil(goal.deadline)
+      : 0;
+  const recoverMo =
+    lastBreak && lastBreak.amount > 0 && needPerMonth > 0
+      ? Math.ceil(lastBreak.amount / needPerMonth)
+      : 0;
+
+  const breakLock = () => {
+    const amt = Math.min(
+      Math.max(parseFloat(brkAmt) || 0, 0),
+      goal.savedAmount
+    );
+    updateGoal(goal.id, {
+      lockedUntil: undefined,
+      lockBrokenAt: todayISO(),
+      lockBreaks: [
+        ...(goal.lockBreaks ?? []),
+        {
+          date: todayISO(),
+          amount: amt,
+          reason: brkReason.trim() || '—',
+        },
+      ],
+      savedAmount: goal.savedAmount - amt,
+      history:
+        amt > 0
+          ? [
+              ...history,
+              {
+                date: todayISO(),
+                amount: -amt,
+                note: `Lock break${
+                  brkReason.trim() ? ` — ${brkReason.trim()}` : ''
+                }`,
+              },
+            ]
+          : history,
+    });
+    setBreaking(false);
+    setBrkAmt('');
+    setBrkReason('');
+  };
 
   const add = (ev: FormEvent) => {
     ev.preventDefault();
@@ -59,10 +114,28 @@ function SavingCard({
             {hasTarget && ` of ${fmtMoney(goal.targetAmount, c)}`}
             {goal.deadline &&
               ` · by ${monthLabel(goal.deadline.slice(0, 7))}`}
+            {goal.lockedUntil && ` · 🔒 till ${goal.lockedUntil}`}
+            {!goal.lockedUntil && lastBreak && (
+              <span className="small" style={{ color: 'var(--warn)' }}>
+                {' '}
+                · broke lock {lastBreak.date}
+                {lastBreak.reason !== '—' && ` — ${lastBreak.reason}`}
+                {lastBreak.amount > 0 &&
+                  ` · −${fmtMoney(lastBreak.amount, c)}`}
+                {recoverMo > 0 && ` · ~${recoverMo}mo to recover`}
+              </span>
+            )}
+            {!goal.lockedUntil && !lastBreak && goal.lockBrokenAt && (
+              <span className="small" style={{ color: 'var(--warn)' }}>
+                {' '}
+                · broke lock {goal.lockBrokenAt}
+              </span>
+            )}
             {lastEntry?.note && (
               <span className="small">
                 {' '}
-                · last +{fmtMoney(lastEntry.amount, c)} {lastEntry.note}
+                · last {lastEntry.amount >= 0 ? '+' : '−'}
+                {fmtMoney(Math.abs(lastEntry.amount), c)} {lastEntry.note}
               </span>
             )}
           </div>
@@ -84,16 +157,65 @@ function SavingCard({
               ⇩
             </button>
           )}
+          {!done && goal.deadline && (
+            <button
+              className="btn icon"
+              title={
+                goal.lockedUntil
+                  ? `Locked till ${goal.lockedUntil} — break early`
+                  : `Lock till ${goal.deadline} — a commitment`
+              }
+              aria-label="Toggle savings lock"
+              onClick={() => {
+                if (goal.lockedUntil) {
+                  setBreaking(true); // ask why + how much came out
+                } else {
+                  updateGoal(goal.id, {
+                    lockedUntil: goal.deadline,
+                    lockBrokenAt: undefined,
+                  });
+                }
+              }}
+            >
+              {goal.lockedUntil ? '🔒' : '🔓'}
+            </button>
+          )}
           <button
             className="btn icon"
-            onClick={() => onEdit(goal)}
+            onClick={() => {
+              // locked goal → editing means breaking the lock first
+              if (goal.lockedUntil) {
+                if (
+                  !window.confirm(
+                    `${goal.name} is locked till ${goal.lockedUntil}. ` +
+                      `Editing it breaks the lock — continue?`
+                  )
+                )
+                  return;
+                updateGoal(goal.id, {
+                  lockedUntil: undefined,
+                  lockBrokenAt: todayISO(),
+                });
+              }
+              onEdit(goal);
+            }}
             aria-label="Edit saving"
           >
             ✎
           </button>
           <button
             className="btn icon"
-            onClick={() => ids.forEach((id) => deleteGoal(id))}
+            onClick={() => {
+              if (
+                goal.lockedUntil &&
+                !window.confirm(
+                  `${goal.name} is locked till ${goal.lockedUntil}. ` +
+                    `Deleting it breaks the lock — continue?`
+                )
+              )
+                return;
+              ids.forEach((id) => deleteGoal(id));
+            }}
             aria-label="Delete saving"
           >
             ×
@@ -149,6 +271,42 @@ function SavingCard({
           </button>
         </form>
       )}
+      {breaking && (
+        <div className="topup" style={{ marginTop: 6 }}>
+          <input
+            type="number"
+            inputMode="decimal"
+            min="0"
+            step="1"
+            placeholder={`Took out (${c}) — optional`}
+            aria-label="Amount withdrawn"
+            value={brkAmt}
+            onChange={(e) => setBrkAmt(e.target.value)}
+            style={{ flex: '0 0 auto', width: '15ch' }}
+          />
+          <input
+            type="text"
+            placeholder="Why? (e.g. medical emergency)"
+            aria-label="Break reason"
+            value={brkReason}
+            onChange={(e) => setBrkReason(e.target.value)}
+            style={{ flex: 1, minWidth: 0 }}
+          />
+          <button className="btn mini" onClick={breakLock}>
+            Break
+          </button>
+          <button
+            className="btn secondary mini"
+            onClick={() => {
+              setBreaking(false);
+              setBrkAmt('');
+              setBrkReason('');
+            }}
+          >
+            Cancel
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -201,10 +359,17 @@ export default function Goals() {
     setTarget(String(g.targetAmount || ''));
     setDeadline(g.deadline ?? '');
     setAccount(g.account ?? '');
-    document
-      .querySelector('main')
-      ?.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
+  const formRef = useRef<HTMLDetailsElement>(null);
+  // bring the just-opened form into view after React commits it
+  useEffect(() => {
+    if (addOpen)
+      formRef.current?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'nearest',
+      });
+  }, [addOpen, editingId]);
 
   const submit = (ev: FormEvent) => {
     ev.preventDefault();
@@ -265,6 +430,7 @@ export default function Goals() {
 
       {addOpen && (
         <details
+          ref={formRef}
           className="card collapse"
           open
           onToggle={(e) => setAddOpen(e.currentTarget.open)}

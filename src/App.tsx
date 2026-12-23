@@ -9,6 +9,7 @@ import { App as CapacitorApp } from '@capacitor/app';
 import { useBudget } from './store';
 import { buildSuggestions } from './suggestions';
 import { scheduleReminders } from './notifications';
+import { fmtMoney } from './utils';
 import Dashboard from './components/Dashboard';
 import Emis, { type EmiSect } from './components/Emis';
 import Expenses from './components/Expenses';
@@ -77,6 +78,7 @@ export default function App() {
     emis,
     goals,
     lents,
+    reminders,
     settings,
     trash,
     undoDelete,
@@ -196,8 +198,24 @@ export default function App() {
 
   // reschedule local notifications whenever dues change
   useEffect(() => {
-    scheduleReminders(emis, lents, settings.currency);
-  }, [emis, lents, settings.currency]);
+    const cutoff = new Date();
+    cutoff.setDate(cutoff.getDate() - 7);
+    const cutoffIso = `${cutoff.getFullYear()}-${String(
+      cutoff.getMonth() + 1
+    ).padStart(2, '0')}-${String(cutoff.getDate()).padStart(2, '0')}`;
+    const wk = expenses
+      .filter((e) => e.date >= cutoffIso)
+      .reduce((a, e) => a + e.amount, 0);
+    scheduleReminders(
+      emis,
+      lents,
+      settings.currency,
+      reminders,
+      wk > 0
+        ? `${fmtMoney(wk, settings.currency)} spent in the last 7 days.`
+        : undefined
+    );
+  }, [emis, lents, reminders, expenses, settings.currency]);
 
   // bell shows only actionable alerts (warn/danger); tap → source page
   const alerts: Alert[] = useMemo(

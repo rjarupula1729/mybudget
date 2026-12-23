@@ -150,7 +150,12 @@ function drawCard(d: DueCardData): HTMLCanvasElement {
     sheet (WhatsApp receives it as an image). When files can't be
     shared, the same sheet carries the text card; without the Web
     Share API the card downloads and the text card opens in WhatsApp. */
-export async function shareDueImage(d: DueCardData, fallbackText: string) {
+async function shareCanvas(
+  makeCanvas: () => HTMLCanvasElement,
+  fileName: string,
+  title: string,
+  text: string
+) {
   const nav = navigator as Navigator & {
     canShare?: (data: { files?: File[] }) => boolean;
     share?: (data: {
@@ -167,7 +172,7 @@ export async function shareDueImage(d: DueCardData, fallbackText: string) {
   let blob: Blob | null = null;
   try {
     blob = await new Promise<Blob | null>((r) =>
-      drawCard(d).toBlob(r, 'image/png')
+      makeCanvas().toBlob(r, 'image/png')
     );
   } catch {
     blob = null;
@@ -175,13 +180,13 @@ export async function shareDueImage(d: DueCardData, fallbackText: string) {
 
   if (nativeShare) {
     if (blob) {
-      const file = new File([blob], d.fileName, { type: 'image/png' });
+      const file = new File([blob], fileName, { type: 'image/png' });
       if (nav.canShare?.({ files: [file] }) !== false) {
         try {
           await nav.share!({
             files: [file],
-            title: d.title,
-            text: d.note,
+            title,
+            text,
           });
           return;
         } catch (err) {
@@ -191,7 +196,7 @@ export async function shareDueImage(d: DueCardData, fallbackText: string) {
     }
     // files unsupported or failed → share the text card via the same sheet
     try {
-      await nav.share!({ title: d.title, text: fallbackText });
+      await nav.share!({ title, text });
       return;
     } catch (err) {
       if ((err as Error).name === 'AbortError') return;
@@ -202,10 +207,114 @@ export async function shareDueImage(d: DueCardData, fallbackText: string) {
   if (blob) {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = d.fileName;
+    a.download = fileName;
     a.click();
     URL.revokeObjectURL(a.href);
   }
-  if (fallbackWin) fallbackWin.location.href = `https://wa.me/?text=${encodeURIComponent(fallbackText)}`;
-  else shareWhatsApp(fallbackText);
+  if (fallbackWin) fallbackWin.location.href = `https://wa.me/?text=${encodeURIComponent(text)}`;
+  else shareWhatsApp(text);
+}
+
+export async function shareDueImage(d: DueCardData, fallbackText: string) {
+  await shareCanvas(() => drawCard(d), d.fileName, d.title, fallbackText);
+}
+
+export interface WrappedData {
+  month: string; // 'December 2026'
+  spent: string;
+  income: string;
+  left: string;
+  topCat: string; // 'Dining Out · 34%'
+  biggest: string; // '₹1,200 · Dining · 15th'
+  avgPerDay: string;
+  noSpend: number;
+  entries: number;
+  savedPct: string; // '22% saved'
+  fileName: string;
+}
+
+// dark teal "wrapped" poster — gen-z shareable month recap
+function drawWrapped(d: WrappedData): HTMLCanvasElement {
+  const W = 1080;
+  const H = 1350;
+  const cv = document.createElement('canvas');
+  cv.width = W;
+  cv.height = H;
+  const ctx = cv.getContext('2d')!;
+
+  const grad = ctx.createLinearGradient(0, 0, W, H);
+  grad.addColorStop(0, '#042f2e');
+  grad.addColorStop(1, '#0d9488');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+
+  // soft accent blobs
+  ctx.fillStyle = 'rgba(255,255,255,0.05)';
+  for (const [bx, by, r] of [
+    [920, 140, 190],
+    [120, 1180, 240],
+    [980, 1000, 130],
+  ] as const) {
+    ctx.beginPath();
+    ctx.arc(bx, by, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const cx = 90;
+  const cw = W - 180;
+  ctx.textAlign = 'left';
+
+  ctx.fillStyle = '#99f6e4';
+  ctx.font = F(700, 44);
+  ctx.fillText('✨ WRAPPED', cx, 130);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = F(800, 78);
+  ctx.fillText(d.month, cx, 220);
+
+  // headline spend number
+  ctx.fillStyle = 'rgba(255,255,255,0.55)';
+  ctx.font = F(600, 34);
+  ctx.fillText('SPENT THIS MONTH', cx, 330);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = F(800, 128);
+  ctx.fillText(d.spent, cx, 460);
+
+  const rows: [string, string][] = [
+    ['Income', d.income],
+    ['Balance', d.left],
+    ['Top category', d.topCat],
+    ['Biggest entry', d.biggest],
+    ['Daily average', d.avgPerDay],
+    ['No-spend days', `${d.noSpend}`],
+    ['Entries logged', `${d.entries}`],
+    ['Savings rate', d.savedPct],
+  ];
+  let y = 620;
+  for (const [k, v] of rows) {
+    ctx.fillStyle = 'rgba(255,255,255,0.55)';
+    ctx.font = F(600, 34);
+    ctx.fillText(k.toUpperCase(), cx, y);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = F(700, 44);
+    ctx.textAlign = 'right';
+    ctx.fillText(v, cx + cw, y);
+    ctx.textAlign = 'left';
+    ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(cx, y + 34);
+    ctx.lineTo(cx + cw, y + 34);
+    ctx.stroke();
+    y += 84;
+  }
+
+  ctx.fillStyle = 'rgba(255,255,255,0.4)';
+  ctx.font = F(500, 30);
+  ctx.fillText('My Budget · personal money tracker', cx, H - 70);
+  return cv;
+}
+
+export async function shareWrapped(d: WrappedData) {
+  const text = `✨ ${d.month} Wrapped\nSpent ${d.spent} · ${d.savedPct}\nTop: ${d.topCat}\nBiggest: ${d.biggest}\n${d.noSpend} no-spend days — My Budget`;
+  await shareCanvas(() => drawWrapped(d), d.fileName, `${d.month} Wrapped`, text);
 }

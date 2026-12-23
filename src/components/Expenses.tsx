@@ -31,6 +31,7 @@ export default function Expenses({
     addRecurring,
     updateRecurring,
     deleteRecurring,
+    addLent,
     settings,
   } = useBudget();
   const c = settings.currency;
@@ -53,6 +54,8 @@ export default function Expenses({
   const [recAmt, setRecAmt] = useState('');
   const [recDay, setRecDay] = useState('');
   const [addOpen, setAddOpen] = useState(!!quickAdd);
+  const [split, setSplit] = useState(false);
+  const [splitNames, setSplitNames] = useState('');
   const [smsText, setSmsText] = useState(sharedSms ?? '');
   const [smsOpen, setSmsOpen] = useState(!!sharedSms);
   const [parsed, setParsed] = useState<
@@ -90,6 +93,30 @@ export default function Expenses({
         : [...expenses]
             .sort((a, b) => b.date.localeCompare(a.date))
             .slice(0, lastN);
+  // most-repeated (category, note, amount) combos → one-tap fill chips
+  const freqTop = (() => {
+    const m = new Map<
+      string,
+      { cat: string; note: string; amount: number; n: number }
+    >();
+    for (const e of expenses) {
+      const key = `${e.category}|${e.note}|${e.amount}`;
+      const cur = m.get(key);
+      if (cur) cur.n++;
+      else
+        m.set(key, {
+          cat: e.category,
+          note: e.note,
+          amount: e.amount,
+          n: 1,
+        });
+    }
+    return [...m.values()]
+      .filter((x) => x.n >= 2)
+      .sort((a, b) => b.n - a.n)
+      .slice(0, 6);
+  })();
+
   const dayGroups: { date: string; items: Expense[]; total: number }[] = [];
   for (const e of shown) {
     const g = dayGroups[dayGroups.length - 1];
@@ -130,6 +157,8 @@ export default function Expenses({
     setCategory(CATEGORIES[0]);
     setCustomCat('');
     setRepeat(false);
+    setSplit(false);
+    setSplitNames('');
     setPendingAdd(null);
     setAddOpen(false);
   };
@@ -157,6 +186,33 @@ export default function Expenses({
     const cat =
       category === 'Other' && customCat.trim() ? customCat.trim() : category;
     if (!amt || amt <= 0 || !date || !cat) return;
+    // split bill: your share stays as an expense, each friend's share
+    // becomes a lend record in the ledger
+    if (!editingId && split) {
+      const names = splitNames
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (!names.length) return;
+      const share = Math.round((amt / (names.length + 1)) * 100) / 100;
+      addExpense({
+        date,
+        amount: share,
+        category: cat,
+        note: note.trim(),
+      });
+      for (const p of names)
+        addLent({
+          person: p,
+          amount: share,
+          date,
+          note: `Split ${note.trim() || cat}`,
+          borrowed: false,
+        });
+      resetForm();
+      setMonth(monthKey(date));
+      return;
+    }
     if (editingId) {
       updateExpense(editingId, {
         date,
@@ -272,6 +328,36 @@ export default function Expenses({
         <summary>
           <h3>{editingId ? 'Edit expense' : 'Add expense'}</h3>
         </summary>
+        {!editingId && freqTop.length > 0 && (
+          <div
+            className="chart-toggle"
+            style={{ marginBottom: 8, flexWrap: 'wrap' }}
+          >
+            {freqTop.map((f) => (
+              <button
+                key={`${f.cat}|${f.note}|${f.amount}`}
+                type="button"
+                className="ct-btn"
+                onClick={() => {
+                  setAmount(String(f.amount));
+                  setNote(f.note);
+                  setCategory(
+                    (CATEGORIES as readonly string[]).includes(f.cat)
+                      ? (f.cat as (typeof CATEGORIES)[number])
+                      : 'Other'
+                  );
+                  setCustomCat(
+                    (CATEGORIES as readonly string[]).includes(f.cat)
+                      ? ''
+                      : f.cat
+                  );
+                }}
+              >
+                {f.note || f.cat} {fmtMoney(f.amount, c)}
+              </button>
+            ))}
+          </div>
+        )}
         <form className="form" onSubmit={submit}>
           <div className="form-row">
             <input
@@ -325,6 +411,24 @@ export default function Expenses({
               />
               Repeat monthly (e.g. rent, subscription)
             </label>
+          )}
+          {!editingId && (
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={split}
+                onChange={(e) => setSplit(e.target.checked)}
+              />
+              Split with friends — lend each their share
+            </label>
+          )}
+          {split && !editingId && (
+            <input
+              type="text"
+              placeholder="Friends' names, comma-separated — e.g. Raj, Meena"
+              value={splitNames}
+              onChange={(e) => setSplitNames(e.target.value)}
+            />
           )}
           {dupeMsg && <p className="dupe-msg">{dupeMsg}</p>}
           <div className="btn-row">
@@ -567,6 +671,34 @@ export default function Expenses({
                     <span className="row-note">{e.note || '—'}</span>
                   </div>
                   <span className="amt">{fmtMoney(e.amount, c)}</span>
+                  <button
+                    className="btn icon"
+                    title={
+                      e.mood === 'regret'
+                        ? 'Regretted — tap for worth it'
+                        : e.mood === 'worth'
+                          ? 'Worth it — tap to clear'
+                          : 'Tag feeling — regret / worth it'
+                    }
+                    aria-label="Tag expense mood"
+                    style={{ opacity: e.mood ? 1 : 0.35 }}
+                    onClick={() =>
+                      updateExpense(e.id, {
+                        mood:
+                          e.mood === 'regret'
+                            ? 'worth'
+                            : e.mood === 'worth'
+                              ? undefined
+                              : 'regret',
+                      })
+                    }
+                  >
+                    {e.mood === 'regret'
+                      ? '😤'
+                      : e.mood === 'worth'
+                        ? '😌'
+                        : '😶'}
+                  </button>
                   <button
                     className="btn icon"
                     onClick={() => startEdit(e)}
