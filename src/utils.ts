@@ -67,32 +67,42 @@ export function emiForMonth(
 }
 
 /** Unspent money banked across all months up to `upTo` (compounds leftover). */
+// gross lend/borrow cash flows in month k
+// lentOut = money you handed out; lentIn = paid back to you
+// borrIn = money you took; borrOut = you repaid
+export function lentOutMonth(k: string, lents: Lent[]): number {
+  return lents
+    .filter((l) => !l.borrowed && monthKey(l.date) === k)
+    .reduce((a, l) => a + l.amount, 0);
+}
+export function lentInMonth(k: string, lents: Lent[]): number {
+  return lents
+    .filter((l) => !l.borrowed)
+    .flatMap((l) => l.repaid)
+    .filter((r) => monthKey(r.date) === k)
+    .reduce((a, r) => a + r.amount, 0);
+}
+export function borrInMonth(k: string, lents: Lent[]): number {
+  return lents
+    .filter((l) => l.borrowed && monthKey(l.date) === k)
+    .reduce((a, l) => a + l.amount, 0);
+}
+export function borrOutMonth(k: string, lents: Lent[]): number {
+  return lents
+    .filter((l) => l.borrowed)
+    .flatMap((l) => l.repaid)
+    .filter((r) => monthKey(r.date) === k)
+    .reduce((a, r) => a + r.amount, 0);
+}
+
 // net money out to lends in month k (given − repaid to you)
 export function netLentMonth(k: string, lents: Lent[]): number {
-  return (
-    lents
-      .filter((l) => !l.borrowed && monthKey(l.date) === k)
-      .reduce((a, l) => a + l.amount, 0) -
-    lents
-      .filter((l) => !l.borrowed)
-      .flatMap((l) => l.repaid)
-      .filter((r) => monthKey(r.date) === k)
-      .reduce((a, r) => a + r.amount, 0)
-  );
+  return lentOutMonth(k, lents) - lentInMonth(k, lents);
 }
 
 // net money in from borrows in month k (took − repaid by you)
 export function netBorrMonth(k: string, lents: Lent[]): number {
-  return (
-    lents
-      .filter((l) => l.borrowed && monthKey(l.date) === k)
-      .reduce((a, l) => a + l.amount, 0) -
-    lents
-      .filter((l) => l.borrowed)
-      .flatMap((l) => l.repaid)
-      .filter((r) => monthKey(r.date) === k)
-      .reduce((a, r) => a + r.amount, 0)
-  );
+  return borrInMonth(k, lents) - borrOutMonth(k, lents);
 }
 
 const DAY_MS = 86_400_000;

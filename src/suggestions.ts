@@ -9,8 +9,10 @@ import {
   lentBalance,
   monthKey,
   monthsUntil,
-  netBorrMonth,
-  netLentMonth,
+  borrInMonth,
+  borrOutMonth,
+  lentInMonth,
+  lentOutMonth,
   nextDebitIso,
   ordinalNum,
   shiftMonth,
@@ -149,11 +151,11 @@ export function buildSuggestions(
       text: `Spending is down ${Math.round((1 - curTotal / prevTotal) * 100)}% vs last month. Keep it up.`,
     });
 
-  // the spendable pool = income + net borrowed — matches the dashboard
-  const pool = income + netBorrMonth(cur, lents);
+  // the spendable pool = income + borrowed + lent-back — matches the dashboard
+  const pool = income + borrInMonth(cur, lents) + lentInMonth(cur, lents);
   if (pool > 0) {
-    const netLent = netLentMonth(cur, lents);
-    const outflow = curTotal + emiDue + netLent;
+    const outflow =
+      curTotal + emiDue + lentOutMonth(cur, lents) + borrOutMonth(cur, lents);
     const saved = pool - outflow;
     const rate = (saved / pool) * 100;
     if (saved < 0)

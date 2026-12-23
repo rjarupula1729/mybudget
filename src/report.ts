@@ -9,6 +9,10 @@ import {
   monthLabel,
   monthShort,
   monthsUntil,
+  borrInMonth,
+  borrOutMonth,
+  lentInMonth,
+  lentOutMonth,
   netBorrMonth,
   netLentMonth,
   ordinalNum,
@@ -238,9 +242,13 @@ export function downloadLedgerPdf(
         .reduce((a, x) => a + x.amount, 0);
       const inc =
         incomeForMonth(k, data.incomes) +
-        netBorrMonth(k, data.lents ?? []);
+        borrInMonth(k, data.lents ?? []) +
+        lentInMonth(k, data.lents ?? []);
       const em = emiForMonth(k, data.emis);
-      const out = e + netLentMonth(k, data.lents ?? []);
+      const out =
+        e +
+        lentOutMonth(k, data.lents ?? []) +
+        borrOutMonth(k, data.lents ?? []);
       const sv = inc - out - em;
       rows.push([monthShort(k), m(inc), m(out), m(em), m(sv)]);
     }

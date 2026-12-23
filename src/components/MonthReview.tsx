@@ -7,8 +7,10 @@ import {
   incomeForMonth,
   monthKey,
   monthShort,
-  netBorrMonth,
-  netLentMonth,
+  borrInMonth,
+  borrOutMonth,
+  lentInMonth,
+  lentOutMonth,
   ordinalNum,
   shiftMonth,
 } from '../utils';
@@ -26,8 +28,15 @@ export default function MonthReview() {
   const prevSpent = prevExp.reduce((a, e) => a + e.amount, 0);
 
   // same flow math as the dashboard boxes
-  const income = incomeForMonth(month, incomes) + netBorrMonth(month, lents);
-  const outflow = spent + netLentMonth(month, lents) + emiForMonth(month, emis);
+  const income =
+    incomeForMonth(month, incomes) +
+    borrInMonth(month, lents) +
+    lentInMonth(month, lents);
+  const outflow =
+    spent +
+    lentOutMonth(month, lents) +
+    borrOutMonth(month, lents) +
+    emiForMonth(month, emis);
   // money put aside into goals is spent-from-the-pool → not Left
   const goalAdds = goals
     .flatMap((g) => g.history ?? [])

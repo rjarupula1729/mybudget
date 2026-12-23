@@ -12,7 +12,11 @@ import {
   fmtCompact,
   fmtMoney,
   incomeForMonth,
+  borrInMonth,
+  borrOutMonth,
   lentBalance,
+  lentInMonth,
+  lentOutMonth,
   monthKey,
   monthLabel,
   monthShort,
@@ -97,16 +101,20 @@ export default function Dashboard({
   const emiTotal = activeEmis.reduce((a, e) => a + e.amount, 0);
   // only EMIs already debited (or marked paid) count against this month
   const emiDue = emiForMonth(month, emis);
-  const netLent = useMemo(
-    () => netLentMonth(month, lents),
+  // gross lend/borrow flows — repaid money lands on its real side:
+  // lent paid back → money in; borrow repaid → money out
+  const { lentIn, lentOut, borrIn, borrOut } = useMemo(
+    () => ({
+      lentIn: lentInMonth(month, lents),
+      lentOut: lentOutMonth(month, lents),
+      borrIn: borrInMonth(month, lents),
+      borrOut: borrOutMonth(month, lents),
+    }),
     [lents, month]
   );
-  // borrowed money tops up what's spendable — net of repayments made
-  const netBorr = useMemo(
-    () => netBorrMonth(month, lents),
-    [lents, month]
-  );
-  const estMonth = income + netBorr - spent - emiDue - netLent;
+  const moneyIn = income + borrIn + lentIn;
+  const moneyOut = spent + lentOut + borrOut; // before EMIs
+  const estMonth = moneyIn - moneyOut - emiDue;
   // goal contributions in a given month — money put aside, not spendable
   const goalAddIn = useMemo(
     () => (k: string) =>
@@ -158,7 +166,7 @@ export default function Dashboard({
       .filter((h) => h.date.slice(0, 7) <= month)
       .reduce((a, h) => a + h.amount, 0);
   const rate =
-    income + netBorr > 0 ? (estMonth / (income + netBorr)) * 100 : null;
+    moneyIn > 0 ? (estMonth / moneyIn) * 100 : null;
   const momDelta =
     firstKey < month ? freeMonth - (prevLeft - goalAddIn(prev)) : null;
 
@@ -292,8 +300,8 @@ export default function Dashboard({
   // days in a row ending yesterday under a day's fair share of income —
   // today's spend is still incomplete so it can't break the streak
   const streak = useMemo(() => {
-    if (income + netBorr <= 0) return 0;
-    const share = (income + netBorr) / daysInMonth(month);
+    if (moneyIn <= 0) return 0;
+    const share = moneyIn / daysInMonth(month);
     const byDay = new Map<string, number>();
     for (const e of monthExp) {
       if (e.note === 'EMI') continue; // EMI debits would break it unfairly
@@ -306,7 +314,7 @@ export default function Dashboard({
       else break;
     }
     return n;
-  }, [monthExp, income, netBorr, month]);
+  }, [monthExp, moneyIn, month]);
 
   const slice = (entries: [string, number][]): Slice[] =>
     entries
@@ -324,8 +332,14 @@ export default function Dashboard({
     return m;
   }, [monthExp]);
   const spentSlices = slice([...byCat.entries()]);
-  if (netLent > 0)
-    spentSlices.push({ label: 'Lent', value: netLent, color: '#d97706' });
+  if (lentOut > 0)
+    spentSlices.push({ label: 'Lent', value: lentOut, color: '#d97706' });
+  if (borrOut > 0)
+    spentSlices.push({
+      label: 'Borrow repaid',
+      value: borrOut,
+      color: '#b45309',
+    });
 
   const emiSlices = activeEmis
     .filter((e) => emiDueInMonth(e, month))
@@ -346,11 +360,17 @@ export default function Dashboard({
     : income > 0
       ? [{ label: 'Default income', value: income, color: PALETTE[0] }]
       : [];
-  if (netBorr > 0)
+  if (borrIn > 0)
     incomeSlices.push({
       label: 'Borrowed',
-      value: netBorr,
+      value: borrIn,
       color: '#8b5cf6',
+    });
+  if (lentIn > 0)
+    incomeSlices.push({
+      label: 'Lent back',
+      value: lentIn,
+      color: '#0891b2',
     });
 
   const goalMonthAdd = (g: (typeof goals)[number]) =>
@@ -395,15 +415,15 @@ export default function Dashboard({
     });
 
   const allSlices: Slice[] = [];
-  if (spent + netLent > 0)
+  if (moneyOut > 0)
     allSlices.push({
       label: 'Expenses',
-      value: spent + netLent,
+      value: moneyOut,
       color: '#0d9488',
     });
   if (emiDue > 0)
     allSlices.push({ label: 'EMIs', value: emiDue, color: '#64748b' });
-  if (income + netBorr > 0 && freeMonth > 0)
+  if (moneyIn > 0 && freeMonth > 0)
     allSlices.push({ label: 'Balance', value: freeMonth, color: '#16a34a' });
   if (monthGoalAdd > 0)
     allSlices.push({
@@ -425,12 +445,12 @@ export default function Dashboard({
     },
     spent: {
       slices: spentSlices,
-      center: fmtCompact(spent + netLent, c),
+      center: fmtCompact(moneyOut, c),
     },
     emis: { slices: emiSlices, center: `${fmtCompact(emiDue, c)} due` },
     income: {
       slices: incomeSlices,
-      center: fmtCompact(income + netBorr, c),
+      center: fmtCompact(moneyIn, c),
     },
     savings: {
       slices: savingsSlices,
@@ -456,19 +476,23 @@ export default function Dashboard({
           .reduce((a, e) => a + e.amount, 0);
         const em = emiForMonth(k, emis);
         const inc = incomeForMonth(k, incomes);
-        const lent = netLentMonth(k, lents);
-        const borr = netBorrMonth(k, lents);
-        const sv = Math.max(
-          inc + borr - sp - em - lent - goalAddIn(k),
-          0
-        );
-        const def = Math.max(sp + em + lent - inc - borr, 0);
+        const lO = lentOutMonth(k, lents);
+        const bO = borrOutMonth(k, lents);
+        const bI = borrInMonth(k, lents);
+        const lI = lentInMonth(k, lents);
+        const inM = inc + bI + lI; // gross money in
+        const outM = sp + lO + bO; // gross money out (excl EMIs)
+        const sv = Math.max(inM - outM - em - goalAddIn(k), 0);
+        const def = Math.max(outM + em - inM, 0);
         return {
           k,
-          total: sp + em + sv + lent + def,
+          total: outM + em + sv + def,
           inc,
-          borr,
-          lent,
+          inM,
+          lI,
+          bI,
+          lO,
+          bO,
           def,
           sv,
           // render order top → bottom
@@ -477,7 +501,7 @@ export default function Dashboard({
               ? { label: 'Deficit', value: def, color: '#dc2626' }
               : { label: 'Balance', value: sv, color: '#16a34a' },
             { label: 'EMIs', value: em, color: '#64748b' },
-            { label: 'Expenses', value: sp + lent, color: '#0d9488' },
+            { label: 'Expenses', value: outM, color: '#0d9488' },
           ],
         };
       }),
@@ -540,7 +564,8 @@ export default function Dashboard({
         expenses
           .filter((e) => monthKey(e.date) === t.k)
           .forEach((e) => add(e.category, i, e.amount));
-        add('Lent', i, t.lent);
+        add('Lent', i, t.lO);
+        add('Borrow repaid', i, t.bO);
       }
       else if (view === 'emis')
         emis
@@ -550,7 +575,8 @@ export default function Dashboard({
         const incs = incomes.filter((x) => monthKey(x.date) === t.k);
         if (incs.length) incs.forEach((x) => add(x.source, i, x.amount));
         else add('Default income', i, t.inc);
-        add('Borrowed', i, t.borr);
+        add('Borrowed', i, t.bI);
+        add('Lent back', i, t.lI);
       } else {
         goals.forEach((g) =>
           (g.history ?? [])
@@ -584,7 +610,7 @@ export default function Dashboard({
           vals: trend.map(
             (t) =>
               (view === 'income'
-                ? t.inc + t.borr
+                ? t.inM
                 : (t.segs.find((s) => s.label === SEL_LABEL[view])?.value ?? 0))
           ),
         },
@@ -597,7 +623,7 @@ export default function Dashboard({
       ...s,
       vals: trend.map((t) =>
         s.label === 'Income'
-          ? t.inc + t.borr
+          ? t.inM
           : (t.segs.find((g) => g.label === s.label)?.value ?? 0)
       ),
     })),
@@ -735,8 +761,8 @@ export default function Dashboard({
           'income',
           `${monthShort(month)} Income`,
           <>
-            {income + netBorr > 0
-              ? fmtMoney(income + netBorr, c)
+            {moneyIn > 0
+              ? fmtMoney(moneyIn, c)
               : '—'}
             {monthInc.length > 0 && (
               <small className="stat-sub">
@@ -746,7 +772,7 @@ export default function Dashboard({
                 </span>
               </small>
             )}
-            {netBorr > 0 && (
+            {borrIn > 0 && (
               <small
                 className="stat-sub stat-link"
                 onClick={(e) => {
@@ -755,7 +781,20 @@ export default function Dashboard({
                 }}
               >
                 <span className="stat-line">
-                  · +{fmtCompact(netBorr, c)} borrowed ›
+                  · +{fmtCompact(borrIn, c)} borrowed ›
+                </span>
+              </small>
+            )}
+            {lentIn > 0 && (
+              <small
+                className="stat-sub stat-link"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenLedger('lent');
+                }}
+              >
+                <span className="stat-line">
+                  · +{fmtCompact(lentIn, c)} lent back ›
                 </span>
               </small>
             )}
@@ -765,8 +804,8 @@ export default function Dashboard({
           'spent',
           `${monthShort(month)} Expenses`,
           <>
-            {fmtMoney(spent + netLent, c)}
-            {netLent > 0 && (
+            {fmtMoney(moneyOut, c)}
+            {lentOut > 0 && (
               <small
                 className="stat-sub stat-link"
                 onClick={(e) => {
@@ -775,7 +814,20 @@ export default function Dashboard({
                 }}
               >
                 <span className="stat-line">
-                  · +{fmtCompact(netLent, c)} lent out ›
+                  · +{fmtCompact(lentOut, c)} lent out ›
+                </span>
+              </small>
+            )}
+            {borrOut > 0 && (
+              <small
+                className="stat-sub stat-link"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenLedger('borrow');
+                }}
+              >
+                <span className="stat-line">
+                  · +{fmtCompact(borrOut, c)} borrow repaid ›
                 </span>
               </small>
             )}
@@ -806,7 +858,7 @@ export default function Dashboard({
               color: freeMonth < 0 ? 'var(--danger)' : 'var(--good)',
             }}
           >
-            {income + netBorr ? fmtMoney(freeMonth, c) : '—'}
+            {moneyIn ? fmtMoney(freeMonth, c) : '—'}
             <small className="stat-sub">
               {savingsSubs.map((s, i) => (
                 <span key={i} className="stat-line">
@@ -819,7 +871,7 @@ export default function Dashboard({
         )}
       </div>
 
-      {income + netBorr > 0 &&
+      {moneyIn > 0 &&
         (() => {
           const daysLeft =
             daysInMonth(month) - new Date().getDate() + 1;
@@ -829,7 +881,7 @@ export default function Dashboard({
           );
           // vs a day's fair share of income: very low → red,
           // near the line → green, comfortably above → blue
-          const dayShare = (income + netBorr) / daysInMonth(month);
+          const dayShare = moneyIn / daysInMonth(month);
           const tone =
             perDay < dayShare * 0.5
               ? 'var(--danger)'

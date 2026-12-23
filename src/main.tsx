@@ -19,6 +19,10 @@ declare const __APP_VERSION__: string;
   localStorage.setItem('app-version', __APP_VERSION__);
 }
 
+// ask the browser to keep IndexedDB under storage pressure — without this a
+// phone can silently evict months of records
+navigator.storage?.persist?.().catch(() => {});
+
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   // a new build took over an already-controlled page → offer a refresh
   const hadController = !!navigator.serviceWorker.controller;
