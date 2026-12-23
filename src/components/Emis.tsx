@@ -579,7 +579,8 @@ export default function Emis({
                           />
                         ) : (
                           <button
-                            className="btn mini"
+                            className="btn icon"
+                            aria-label="Attach payment proof"
                             title="Attach payment proof"
                             onClick={() => {
                               setProofDest('record');
@@ -587,7 +588,7 @@ export default function Emis({
                               fileRef.current?.click();
                             }}
                           >
-                            📎 payment proof
+                            📎
                           </button>
                         )}
                       </div>
@@ -678,7 +679,8 @@ export default function Emis({
                           />
                         ) : (
                           <button
-                            className="btn mini"
+                            className="btn icon"
+                            aria-label="Attach payment proof"
                             title="Attach payment proof"
                             onClick={() => {
                               setProofDest('record');
@@ -686,7 +688,7 @@ export default function Emis({
                               fileRef.current?.click();
                             }}
                           >
-                            📎 payment proof
+                            📎
                           </button>
                         )}
                       </div>

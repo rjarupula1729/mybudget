@@ -30,6 +30,7 @@ export default function Income() {
   const [date, setDate] = useState(todayISO());
   const [source, setSource] = useState(INCOME_SOURCES[0]);
   const [customSrc, setCustomSrc] = useState('');
+  const [note, setNote] = useState('');
   const [repeat, setRepeat] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [recEdit, setRecEdit] = useState<string | null>(null);
@@ -51,6 +52,7 @@ export default function Income() {
     setDate(todayISO());
     setSource(INCOME_SOURCES[0]);
     setCustomSrc('');
+    setNote('');
     setRepeat(false);
     setAddOpen(false);
   };
@@ -62,6 +64,7 @@ export default function Income() {
     setDate(i.date);
     setSource(i.source);
     setCustomSrc(INCOME_SOURCES.includes(i.source) ? '' : i.source);
+    setNote(i.note ?? '');
     document
       .querySelector('main')
       ?.scrollTo({ top: 0, behavior: 'smooth' });
@@ -74,10 +77,15 @@ export default function Income() {
       source === 'Other' && customSrc.trim() ? customSrc.trim() : source;
     if (!amt || amt <= 0 || !date || !src) return;
     if (editingId) {
-      updateIncome(editingId, { date, amount: amt, source: src });
+      updateIncome(editingId, {
+        date,
+        amount: amt,
+        source: src,
+        note: note.trim(),
+      });
       resetForm();
     } else {
-      addIncome({ date, amount: amt, source: src });
+      addIncome({ date, amount: amt, source: src, note: note.trim() });
       if (repeat)
         addRecurring({
           kind: 'income',
@@ -153,6 +161,12 @@ export default function Income() {
               onChange={(e) => setCustomSrc(e.target.value)}
             />
           )}
+          <input
+            type="text"
+            placeholder="Details (optional) — e.g. client, fund name"
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+          />
           {!editingId && (
             <label className="check">
               <input
@@ -195,7 +209,10 @@ export default function Income() {
               <div className="row-main">
                 <span className="chip">{i.source}</span>
                 <span className="row-note">
-                  <small className="muted">{i.date}</small>
+                  <small className="muted">
+                    {i.date}
+                    {i.note ? ` · ${i.note}` : ''}
+                  </small>
                 </span>
               </div>
               <span className="amt">{fmtMoney(i.amount, c)}</span>

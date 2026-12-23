@@ -132,6 +132,7 @@ export default function SettingsPage() {
   };
 
   const download = (name = 'mybudget-backup') => {
+    localStorage.setItem('mybudget-last-backup', String(Date.now()));
     const blob = new Blob([exportData()], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);

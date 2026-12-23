@@ -105,18 +105,126 @@ export function daysSinceISO(iso: string): number {
   );
 }
 
-/** Principal still outstanding on a lend/borrow record. */
-export function lentOutstanding(l: Lent): number {
-  return l.amount - l.repaid.reduce((a, r) => a + r.amount, 0);
+/** Total repaid on a lend/borrow record (principal + interest). */
+export function lentRepaid(l: Lent): number {
+  return l.repaid.reduce((a, r) => a + r.amount, 0);
 }
 
-/** Simple interest accrued on the outstanding principal to today —
-    30-day months, same convention as the Interest calculator. */
-export function lentAccrued(l: Lent): number {
+/** One repayment's split: how much covered accrued interest
+    vs how much reduced principal. */
+export interface RepaySplit {
+  date: string;
+  amount: number;
+  interest: number;
+  principal: number;
+}
+
+/** Walk the repayment ledger chronologically. Interest accrues
+    on the current principal between payments (30-day months,
+    same convention as the Interest calculator); each payment
+    covers accrued interest first and only the overflow reduces
+    principal — so an interest settlement restarts the clock on
+    the remaining principal from that payment date. */
+function amortize(l: Lent): {
+  principal: number;
+  interest: number;
+  intPaid: number;
+  splits: RepaySplit[];
+  intSettledTill: string | null;
+} {
   const rate = l.rate ?? 0;
-  const out = lentOutstanding(l);
-  if (rate <= 0 || out <= 0) return 0;
-  return (out * rate * (daysSinceISO(l.date) / 30)) / 1200;
+  let principal = l.amount;
+  let interest = 0;
+  let intPaid = 0;
+  let intSettledTill: string | null = null;
+  const splits: RepaySplit[] = [];
+  let last = l.date;
+  const accrueTo = (iso: string) => {
+    if (rate > 0) {
+      const days = Math.max(
+        0,
+        Math.floor(
+          (new Date(iso + 'T00:00:00').getTime() -
+            new Date(last + 'T00:00:00').getTime()) /
+            DAY_MS
+        )
+      );
+      interest += (principal * rate * (days / 30)) / 1200;
+    }
+    last = iso;
+  };
+  for (const r of [...l.repaid].sort((a, b) =>
+    a.date.localeCompare(b.date)
+  )) {
+    accrueTo(r.date > last ? r.date : last);
+    const toInt = Math.min(r.amount, interest);
+    interest -= toInt;
+    intPaid += toInt;
+    principal -= r.amount - toInt;
+    if (toInt > 0 && interest <= 0.005) intSettledTill = r.date;
+    splits.push({
+      date: r.date,
+      amount: r.amount,
+      interest: toInt,
+      principal: r.amount - toInt,
+    });
+  }
+  accrueTo(todayISO());
+  if (principal < 0) {
+    interest += principal; // overpayment beyond principal
+    principal = 0;
+  }
+  return { principal, interest, intPaid, splits, intSettledTill };
+}
+
+/** Last date through which accrued interest was fully settled —
+    after this the interest clock restarted on the remaining
+    principal. Null when interest was never paid off. */
+export function lentSettledTill(l: Lent): string | null {
+  return amortize(l).intSettledTill;
+}
+
+/** Per-repayment interest/principal breakdown, in date order. */
+export function lentRepaySplits(l: Lent): RepaySplit[] {
+  return amortize(l).splits;
+}
+
+/** Repayments paired with their interest/principal split and
+    original index, in date order (matches the amortize walk). */
+export function lentRepayRows(l: Lent): {
+  r: Lent['repaid'][number];
+  idx: number;
+  split: RepaySplit;
+}[] {
+  const splits = lentRepaySplits(l);
+  return l.repaid
+    .map((r, idx) => ({ r, idx }))
+    .sort((a, b) => a.r.date.localeCompare(b.r.date))
+    .map((e, k) => ({ ...e, split: splits[k] }));
+}
+
+/** Accrued interest still unpaid — accrues on the current
+    principal since the last repayment. */
+export function lentAccrued(l: Lent): number {
+  return amortize(l).interest;
+}
+
+/** Interest covered by repayments so far. */
+export function lentInterestPaid(l: Lent): number {
+  return amortize(l).intPaid;
+}
+
+/** Principal still outstanding on a lend/borrow record. An
+    interest-only payment leaves the principal untouched. */
+export function lentOutstanding(l: Lent): number {
+  return Math.max(0, amortize(l).principal);
+}
+
+/** Money still owed: remaining principal + unpaid accrued
+    interest. */
+export function lentBalance(l: Lent): number {
+  const a = amortize(l);
+  return a.principal + a.interest;
 }
 
 export function bankedSavings(
@@ -160,6 +268,14 @@ export function fmtMoney(n: number, currency: string): string {
 
 export const todayISO = () => {
   const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+    d.getDate()
+  ).padStart(2, '0')}`;
+};
+
+export const isoDaysAgo = (n: number) => {
+  const d = new Date();
+  d.setDate(d.getDate() - n);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
     d.getDate()
   ).padStart(2, '0')}`;

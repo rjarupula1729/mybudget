@@ -4,8 +4,12 @@ import type { Lent } from '../types';
 import {
   daysSinceISO,
   fmtMoney,
-  lentAccrued,
+  lentBalance,
+  lentInterestPaid,
   lentOutstanding,
+  lentRepaid,
+  lentRepayRows,
+  lentSettledTill,
   readImageFile,
   todayISO,
   waCard,
@@ -28,6 +32,7 @@ function pingDue(l: Lent): boolean {
 }
 
 const outstanding = lentOutstanding;
+const balance = lentBalance;
 const daysSince = daysSinceISO;
 
 export default function Borrowed({
@@ -55,7 +60,14 @@ export default function Borrowed({
     null
   );
   const [repayProof, setRepayProof] = useState<string | null>(null);
-  const [repayNote, setRepayNote] = useState('');
+  const [repayDate, setRepayDate] = useState(todayISO());
+  const [editFor, setEditFor] = useState<string | null>(null);
+  const [ePerson, setEPerson] = useState('');
+  const [eAmount, setEAmount] = useState('');
+  const [eDate, setEDate] = useState(todayISO());
+  const [eNote, setENote] = useState('');
+  const [eRate, setERate] = useState('');
+  const [eMode, setEMode] = useState<'cash' | 'online' | null>(null);
   const [proofDest, setProofDest] = useState<'record' | 'repay'>(
     'record'
   );
@@ -107,10 +119,27 @@ export default function Borrowed({
   };
 
   const owed = lents.filter((l) => l.borrowed);
-  const active = owed.filter((l) => outstanding(l) > 0);
-  const settled = owed.filter((l) => outstanding(l) <= 0);
-  const totalOwed = active.reduce((a, l) => a + outstanding(l), 0);
-  const totalInt = active.reduce((a, l) => a + lentAccrued(l), 0);
+  // debt = principal + accrued interest; settled only when the
+  // combined total is covered — leftover interest stays as balance
+  const active = owed.filter((l) => balance(l) > 0);
+  const settled = owed.filter((l) => balance(l) <= 0);
+  const totalOwed = active.reduce(
+    (a, l) => a + Math.max(0, outstanding(l)),
+    0
+  );
+  const totalInt = active.reduce(
+    (a, l) => a + (balance(l) - Math.max(0, outstanding(l))),
+    0
+  );
+  // repayments beyond principal = interest paid back so far
+  const repaidTotal = owed.reduce(
+    (a, l) => a + lentRepaid(l),
+    0
+  );
+  const intPaid = owed.reduce(
+    (a, l) => a + lentInterestPaid(l),
+    0
+  );
 
   const submit = (ev: FormEvent) => {
     ev.preventDefault();
@@ -148,7 +177,10 @@ export default function Borrowed({
           cash: false,
           online: false,
         };
-        const out = outstanding(l);
+        // headline = principal owed; if principal is repaid but
+        // interest remains, the row shows that remainder instead
+        const out =
+          Math.max(0, outstanding(l)) || Math.max(0, balance(l));
         if (out > 0) {
           p.out += out;
           p.n += 1;
@@ -203,8 +235,8 @@ export default function Borrowed({
       ['Amount', fmtMoney(last.amount, c)],
       ['On', last.date],
       ...(last.mode ? ([['Via', last.mode]] as [string, string][]) : []),
-      ['Paid so far', fmtMoney(l.amount - outstanding(l), c)],
-      ['Still owe', fmtMoney(outstanding(l), c)],
+      ['Paid so far', fmtMoney(lentRepaid(l), c)],
+      ['Still owe', fmtMoney(balance(l), c)],
     ];
     const total: [string, string] = ['PAID', fmtMoney(last.amount, c)];
     const note = 'Thank you!';
@@ -222,16 +254,22 @@ export default function Borrowed({
       ...(l.mode ? ([['Via', l.mode]] as [string, string][]) : []),
       [l.rate ? 'Rate' : 'Type', l.rate ? `${l.rate}%/yr` : 'friendly'],
       ...(l.note ? ([['Note', l.note]] as [string, string][]) : []),
-      ...l.repaid.map(
-        (r): [string, string] => [
-          ` ${r.date}${r.mode ? ` · ${r.mode}` : ''}`,
-          fmtMoney(r.amount, c),
-        ]
-      ),
+      ...lentRepayRows(l).map(({ r, split }): [string, string] => [
+        ` ${r.date}${r.mode ? ` · ${r.mode}` : ''}${
+          (l.rate ?? 0) > 0
+            ? split.interest > 0.005 && split.principal > 0.005
+              ? ` · ${fmtMoney(split.interest, c)} int + ${fmtMoney(split.principal, c)} prin`
+              : split.interest > 0.005
+                ? ' · interest'
+                : ' · principal'
+            : ''
+        }`,
+        fmtMoney(r.amount, c),
+      ]),
     ];
     const total: [string, string] = [
       'PAID',
-      fmtMoney(l.amount - outstanding(l), c),
+      fmtMoney(lentRepaid(l), c),
     ];
     const note = 'All settled — thank you!';
     shareDueImage(
@@ -253,10 +291,10 @@ export default function Borrowed({
       .sort((a, b) => a.date.localeCompare(b.date));
     const tookTotal = recs.reduce((a, l) => a + l.amount, 0);
     const paid = recs.reduce(
-      (a, l) => a + l.amount - outstanding(l),
+      (a, l) => a + lentRepaid(l),
       0
     );
-    const owe = recs.reduce((a, l) => a + outstanding(l), 0);
+    const owe = recs.reduce((a, l) => a + balance(l), 0);
     const title = `DUE TO — ${personView.toUpperCase()}`;
     const rows: [string, string][] = [
       ['Took total', fmtMoney(tookTotal, c)],
@@ -264,7 +302,7 @@ export default function Borrowed({
       ...recs.map(
         (l): [string, string] => [
           ` ${l.date}`,
-          `${fmtMoney(l.amount, c)}${outstanding(l) <= 0 ? ' settled' : ''}`,
+          `${fmtMoney(l.amount, c)}${balance(l) <= 0 ? ' settled' : ''}`,
         ]
       ),
     ];
@@ -288,17 +326,44 @@ export default function Borrowed({
     if (!amt || amt <= 0) return;
     addRepayment(
       l.id,
-      todayISO(),
-      Math.min(amt, outstanding(l)),
+      repayDate || todayISO(),
+      Math.min(amt, balance(l)),
       repayMode ?? undefined,
       repayMode === 'online' ? (repayProof ?? undefined) : undefined,
-      repayMode === 'cash' ? repayNote.trim() || 'confirmed' : undefined
+      repayMode === 'cash' ? 'confirmed' : undefined
     );
     setRepayFor(null);
     setRepayAmt('');
     setRepayMode(null);
     setRepayProof(null);
-    setRepayNote('');
+    setRepayDate(todayISO());
+  };
+
+  const openEdit = (l: Lent) => {
+    setEditFor(l.id);
+    setEPerson(l.person);
+    setEAmount(String(l.amount));
+    setEDate(l.date);
+    setENote(l.note);
+    setERate(l.rate ? String(l.rate) : '');
+    setEMode(l.mode ?? null);
+    setRepayFor(null);
+    setCalcFor(null);
+  };
+
+  const submitEdit = (l: Lent) => {
+    const amt = parseFloat(eAmount);
+    const r = parseFloat(eRate);
+    if (!ePerson.trim() || !amt || amt <= 0 || !eDate) return;
+    updateLent(l.id, {
+      person: ePerson.trim(),
+      amount: amt,
+      date: eDate,
+      note: eNote.trim(),
+      mode: eMode ?? undefined,
+      rate: !isNaN(r) && r > 0 ? r : undefined,
+    });
+    setEditFor(null);
   };
 
   const visible = personView
@@ -393,16 +458,48 @@ export default function Borrowed({
       {personView === null && (
         <>
           <div className="stats">
-            <div className="card stat">
-              <span className="stat-label">Still owed</span>
-              <span className="stat-value">
-                {fmtMoney(totalOwed, c)}
-                <small className="stat-sub">
-                  {active.length} open · repaid {settled.length}
-                  {totalInt > 0 &&
-                    ` · +${fmtMoney(totalInt, c)} interest`}
-                </small>
-              </span>
+            <div
+              className="card stat"
+              style={{ flexDirection: 'row', gap: 0 }}
+            >
+              <div>
+                <span className="stat-label">Still owed</span>
+                <span
+                  className="stat-value"
+                  style={{
+                    color:
+                      totalOwed + totalInt > 0
+                        ? 'var(--danger)'
+                        : 'var(--good)',
+                  }}
+                >
+                  {fmtMoney(totalOwed, c)}
+                  <small className="stat-sub">
+                    {totalInt > 0
+                      ? `+${fmtMoney(totalInt, c)} int · `
+                      : ''}
+                    {active.length} open · {settled.length} settled
+                  </small>
+                </span>
+              </div>
+              <div
+                style={{ marginLeft: 'auto', textAlign: 'right' }}
+              >
+                <span className="stat-label">relief</span>
+                <span
+                  className="stat-value"
+                  style={{ color: 'var(--teal)' }}
+                >
+                  {fmtMoney(repaidTotal, c)}
+                  <small className="stat-sub">
+                    {totalOwed + totalInt <= 0 && repaidTotal > 0
+                      ? 'all clear ✓'
+                      : intPaid > 0
+                        ? `paid back · +${fmtMoney(intPaid, c)} interest`
+                        : 'paid back so far'}
+                  </small>
+                </span>
+              </div>
             </div>
           </div>
 
@@ -491,8 +588,14 @@ export default function Borrowed({
                   🔕
                 </span>
               )}
-              <span className="amt" style={{ color: 'var(--danger)' }}>
-                {fmtMoney(p.out, c)} ›
+              <span
+                className="amt"
+                style={{
+                  color:
+                    p.out > 0 ? 'var(--danger)' : 'var(--good)',
+                }}
+              >
+                {p.out > 0 ? `${fmtMoney(p.out, c)} ›` : `₹0 ✓`}
               </span>
             </div>
           ))}
@@ -521,23 +624,40 @@ export default function Borrowed({
           {addForm}
           <div className="card stat" style={{ flexDirection: 'row', gap: 0 }}>
             <div>
-              <span className="stat-label">{personView} · took</span>
+              <span className="stat-label">
+                {personView} · still owe
+              </span>
               <span
                 className="stat-value"
-                style={{ color: 'var(--danger)' }}
+                style={{
+                  color:
+                    visible.reduce((a, l) => a + balance(l), 0) > 0
+                      ? 'var(--danger)'
+                      : 'var(--good)',
+                }}
               >
                 {fmtMoney(
-                  owed
-                    .filter((l) => l.person === personView)
-                    .reduce((a, l) => a + l.amount, 0),
+                  visible.reduce(
+                    (a, l) => a + Math.max(0, outstanding(l)),
+                    0
+                  ),
                   c
                 )}
                 <small className="stat-sub">
-                  still owe{' '}
-                  {fmtMoney(
-                    visible.reduce((a, l) => a + outstanding(l), 0),
-                    c
-                  )}
+                  {(() => {
+                    const intPart = visible.reduce(
+                      (a, l) =>
+                        a +
+                        (balance(l) - Math.max(0, outstanding(l))),
+                      0
+                    );
+                    return `${intPart > 0 ? `+${fmtMoney(intPart, c)} int · ` : ''}took ${fmtMoney(
+                      owed
+                        .filter((l) => l.person === personView)
+                        .reduce((a, l) => a + l.amount, 0),
+                      c
+                    )}`;
+                  })()}
                 </small>
               </span>
             </div>
@@ -550,10 +670,25 @@ export default function Borrowed({
                 {fmtMoney(
                   owed
                     .filter((l) => l.person === personView)
-                    .reduce((a, l) => a + l.amount - outstanding(l), 0),
+                    .reduce(
+                      (a, l) => a + lentRepaid(l),
+                      0
+                    ),
                   c
                 )}
-                <small className="stat-sub">paid back so far</small>
+                <small className="stat-sub">
+                  {(() => {
+                    const ip = owed
+                      .filter((l) => l.person === personView)
+                      .reduce(
+                        (a, l) => a + lentInterestPaid(l),
+                        0
+                      );
+                    return ip > 0
+                      ? `incl. +${fmtMoney(ip, c)} interest`
+                      : 'paid back so far';
+                  })()}
+                </small>
               </span>
             </div>
           </div>
@@ -574,7 +709,7 @@ export default function Borrowed({
                 <strong>{l.person}</strong>
                 <div className="muted small">
                   <div>
-                    {fmtMoney(outstanding(l), c)} owed
+                    {fmtMoney(Math.max(0, outstanding(l)), c)} owed
                     {l.mode ? ` · ${l.mode}` : ''}
                   </div>
                   <div>· taken {l.date}</div>
@@ -584,14 +719,20 @@ export default function Borrowed({
                       ? `rate @${l.rate}%/yr`
                       : 'friendly'}
                   </div>
-                  {lentAccrued(l) > 0 && (
+                  {balance(l) - Math.max(0, outstanding(l)) > 0 && (
                     <>
-                      <div>· int → +{fmtMoney(lentAccrued(l), c)}</div>
                       <div>
-                        · pay →{' '}
-                        {fmtMoney(outstanding(l) + lentAccrued(l), c)}
+                        · int → +
+                        {fmtMoney(
+                          balance(l) - Math.max(0, outstanding(l)),
+                          c
+                        )}
                       </div>
+                      <div>· pay → {fmtMoney(balance(l), c)}</div>
                     </>
+                  )}
+                  {lentSettledTill(l) && (
+                    <div>· int settled till {lentSettledTill(l)}</div>
                   )}
                 </div>
               </div>
@@ -630,6 +771,14 @@ export default function Borrowed({
                 </button>
                 <button
                   className="btn icon"
+                  onClick={() => openEdit(l)}
+                  aria-label="Edit borrowed entry"
+                  title="Edit"
+                >
+                  ✎
+                </button>
+                <button
+                  className="btn icon"
                   onClick={() => deleteLent(l.id)}
                   aria-label="Delete borrowed entry"
                 >
@@ -649,14 +798,23 @@ export default function Borrowed({
             )}
             {l.repaid.length > 0 && (
               <div className="muted small">
-                Repaid {fmtMoney(l.amount - outstanding(l), c)} of{' '}
+                Repaid {fmtMoney(lentRepaid(l), c)} of{' '}
                 {fmtMoney(l.amount, c)}
                 {l.repaid[l.repaid.length - 1].mode
                   ? ` · ${l.repaid[l.repaid.length - 1].mode}`
                   : ''}
-                {l.repaid.map((r, i) => (
-                  <div key={i} style={{ marginTop: 2 }}>
+                {lentRepayRows(l).map(({ r, idx, split }) => (
+                  <div key={idx} style={{ marginTop: 2 }}>
                     {r.date} · {fmtMoney(r.amount, c)}
+                    {(l.rate ?? 0) > 0 &&
+                      ` · ${
+                        split.interest > 0.005 &&
+                        split.principal > 0.005
+                          ? `${fmtMoney(split.interest, c)} int + ${fmtMoney(split.principal, c)} principal`
+                          : split.interest > 0.005
+                            ? 'interest'
+                            : 'principal'
+                      }`}
                     {r.mode ? ` · ${r.mode}` : ''}
                     {r.note ? ` · ${r.note}` : ''}
                     {r.proof ? (
@@ -674,27 +832,123 @@ export default function Borrowed({
                         onClick={() =>
                           setPreview({
                             lentId: l.id,
-                            repayIdx: i,
+                            repayIdx: idx,
                             src: r.proof!,
                           })
                         }
                       />
                     ) : (
                       <button
-                        className="btn mini"
+                        className="btn icon"
+                        aria-label="Attach payment proof"
                         title="Attach payment proof"
                         onClick={() => {
                           setProofDest('record');
-                          setProofFor({ id: l.id, repayIdx: i });
+                          setProofFor({ id: l.id, repayIdx: idx });
                           fileRef.current?.click();
                         }}
                       >
-                        📎 payment proof
+                        📎
                       </button>
                     )}
+                    <button
+                      className="btn icon"
+                      aria-label="Delete repayment"
+                      title="Delete repayment"
+                      onClick={() =>
+                        updateLent(l.id, {
+                          repaid: l.repaid.filter((_, j) => j !== idx),
+                        })
+                      }
+                    >
+                      ×
+                    </button>
                   </div>
                 ))}
               </div>
+            )}
+            {editFor === l.id && (
+              <form
+                className="form"
+                onSubmit={(ev) => {
+                  ev.preventDefault();
+                  submitEdit(l);
+                }}
+              >
+                <input
+                  type="text"
+                  placeholder="Person's name"
+                  value={ePerson}
+                  onChange={(e) => setEPerson(e.target.value)}
+                  required
+                />
+                <div className="form-row">
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    step="1"
+                    placeholder={`Amount (${c})`}
+                    value={eAmount}
+                    onChange={(e) => setEAmount(e.target.value)}
+                    required
+                  />
+                  <input
+                    type="date"
+                    value={eDate}
+                    onChange={(e) => setEDate(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="form-row">
+                  <input
+                    type="text"
+                    placeholder="Note (optional)"
+                    value={eNote}
+                    onChange={(e) => setENote(e.target.value)}
+                  />
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    step="0.1"
+                    placeholder="Interest %/yr (optional)"
+                    aria-label="Interest rate per year"
+                    value={eRate}
+                    onChange={(e) => setERate(e.target.value)}
+                  />
+                </div>
+                <div className="chart-toggle">
+                  <span
+                    className="muted small"
+                    style={{ alignSelf: 'center' }}
+                  >
+                    Received via
+                  </span>
+                  {(['cash', 'online'] as const).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      className={`ct-btn${eMode === m ? ' active' : ''}`}
+                      onClick={() => setEMode(m)}
+                    >
+                      {m === 'cash' ? '💵 Cash' : '📱 Online'}
+                    </button>
+                  ))}
+                </div>
+                <div className="btn-row">
+                  <button className="btn mini" type="submit" disabled={!eMode}>
+                    Save changes
+                  </button>
+                  <button
+                    className="btn mini"
+                    type="button"
+                    onClick={() => setEditFor(null)}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
             )}
             {repayFor === l.id ? (
               repayMode === null ? (
@@ -720,19 +974,94 @@ export default function Borrowed({
                   </button>
                 </div>
               ) : (
+                <>
+                <div className="btn-row">
+                  <button
+                    className="btn mini"
+                    type="button"
+                    title="Principal left"
+                    onClick={() =>
+                      setRepayAmt(
+                        String(
+                          Math.max(0, Math.round(outstanding(l)))
+                        )
+                      )
+                    }
+                  >
+                    {fmtMoney(Math.max(0, outstanding(l)), c)}{' '}
+                    principal
+                  </button>
+                  {(l.rate ?? 0) > 0 && (
+                    <>
+                      <button
+                        className="btn mini"
+                        type="button"
+                        title="Interest accrued so far"
+                        onClick={() =>
+                          setRepayAmt(
+                            (
+                              balance(l) -
+                              Math.max(0, outstanding(l))
+                            ).toFixed(2)
+                          )
+                        }
+                      >
+                        +
+                        {fmtMoney(
+                          balance(l) -
+                            Math.max(0, outstanding(l)),
+                          c
+                        )}{' '}
+                        int
+                      </button>
+                      <button
+                        className="btn mini"
+                        type="button"
+                        title="Full payoff — principal + interest"
+                        onClick={() =>
+                          setRepayAmt(
+                            String(Math.ceil(balance(l)))
+                          )
+                        }
+                      >
+                        {fmtMoney(balance(l), c)} total
+                      </button>
+                    </>
+                  )}
+                </div>
                 <div className="topup">
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    min="0"
-                    step="1"
-                    placeholder={`Repay amount (${c})`}
-                    value={repayAmt}
-                    onChange={(e) => setRepayAmt(e.target.value)}
-                    autoFocus
-                  />
+                  <div
+                    style={{
+                      display: 'flex',
+                      gap: 6,
+                      flex: '1 1 100%',
+                    }}
+                  >
+                    <input
+                      type="date"
+                      value={repayDate}
+                      onChange={(e) => setRepayDate(e.target.value)}
+                      aria-label="Payment date"
+                      title="Payment date"
+                      style={{
+                        flex: '0 0 auto',
+                        width: '8.5em',
+                        minWidth: 0,
+                      }}
+                    />
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      min="0"
+                      step="1"
+                      placeholder={`Repay amount (${c})`}
+                      value={repayAmt}
+                      onChange={(e) => setRepayAmt(e.target.value)}
+                      autoFocus
+                    />
+                  </div>
                   <button className="btn" onClick={() => submitRepay(l)}>
-                    Save
+                    Paid
                   </button>
                   <button
                     className="btn secondary"
@@ -740,7 +1069,6 @@ export default function Borrowed({
                       setRepayFor(null);
                       setRepayMode(null);
                       setRepayProof(null);
-                      setRepayNote('');
                     }}
                   >
                     Cancel
@@ -770,15 +1098,8 @@ export default function Borrowed({
                       )}
                     </>
                   )}
-                  {repayMode === 'cash' && (
-                    <input
-                      type="text"
-                      placeholder="Confirm note (e.g. hand-to-hand)"
-                      value={repayNote}
-                      onChange={(e) => setRepayNote(e.target.value)}
-                    />
-                  )}
                 </div>
+                </>
               )
             ) : (
               <div className="btn-row">
@@ -786,8 +1107,10 @@ export default function Borrowed({
                   className="btn mini"
                   onClick={() => {
                     setRepayFor(l.id);
-                    setRepayAmt(String(outstanding(l)));
+                    // default to full payoff — principal + interest
+                    setRepayAmt(String(Math.ceil(balance(l))));
                     setRepayMode(null);
+                    setRepayDate(todayISO());
                   }}
                 >
                   Record repayment
@@ -820,8 +1143,8 @@ export default function Borrowed({
                 shareRows={[
                   [' Principal', fmtMoney(l.amount, c)],
                   [' Borrowed on', l.date],
-                  [' Repaid', fmtMoney(l.amount - outstanding(l), c)],
-                  [' Still to pay', fmtMoney(outstanding(l), c)],
+                  [' Repaid', fmtMoney(lentRepaid(l), c)],
+                  [' Still to pay', fmtMoney(balance(l), c)],
                 ]}
                 borrowed
               />
@@ -890,7 +1213,8 @@ export default function Borrowed({
                       />
                     ) : (
                       <button
-                        className="btn mini"
+                        className="btn icon"
+                        aria-label="Attach borrow proof"
                         title="Attach borrow proof"
                         onClick={() => {
                           setProofDest('record');
@@ -898,15 +1222,24 @@ export default function Borrowed({
                           fileRef.current?.click();
                         }}
                       >
-                        📎 borrow proof
+                        📎
                       </button>
                     )}
                   </div>
                 </div>
                 <div className="muted small">
-                  {l.repaid.map((r, i) => (
-                  <div key={i} style={{ marginTop: 2 }}>
+                  {lentRepayRows(l).map(({ r, idx, split }) => (
+                  <div key={idx} style={{ marginTop: 2 }}>
                     {r.date} · {fmtMoney(r.amount, c)}
+                    {(l.rate ?? 0) > 0 &&
+                      ` · ${
+                        split.interest > 0.005 &&
+                        split.principal > 0.005
+                          ? `${fmtMoney(split.interest, c)} int + ${fmtMoney(split.principal, c)} principal`
+                          : split.interest > 0.005
+                            ? 'interest'
+                            : 'principal'
+                      }`}
                     {r.mode ? ` · ${r.mode}` : ''}
                     {r.note ? ` · ${r.note}` : ''}
                     {r.proof ? (
@@ -924,26 +1257,46 @@ export default function Borrowed({
                         onClick={() =>
                           setPreview({
                             lentId: l.id,
-                            repayIdx: i,
+                            repayIdx: idx,
                             src: r.proof!,
                           })
                         }
                       />
                     ) : (
                       <button
-                        className="btn mini"
+                        className="btn icon"
+                        aria-label="Attach payment proof"
                         title="Attach payment proof"
                         onClick={() => {
                           setProofDest('record');
-                          setProofFor({ id: l.id, repayIdx: i });
+                          setProofFor({ id: l.id, repayIdx: idx });
                           fileRef.current?.click();
                         }}
                       >
-                        📎 payment proof
+                        📎
                       </button>
                     )}
+                    <button
+                      className="btn icon"
+                      aria-label="Delete repayment"
+                      title="Delete repayment"
+                      onClick={() =>
+                        updateLent(l.id, {
+                          repaid: l.repaid.filter((_, j) => j !== idx),
+                        })
+                      }
+                    >
+                      ×
+                    </button>
                   </div>
                 ))}
+                {(l.rate ?? 0) > 0 && (
+                  <div style={{ marginTop: 4 }}>
+                    paid {fmtMoney(lentRepaid(l), c)} —{' '}
+                    {fmtMoney(l.amount, c)} principal +{' '}
+                    {fmtMoney(lentInterestPaid(l), c)} interest
+                  </div>
+                )}
                 </div>
                 <div className="btn-row" style={{ marginTop: 8 }}>
                   <button

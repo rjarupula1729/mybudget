@@ -8,6 +8,7 @@ import {
 import { App as CapacitorApp } from '@capacitor/app';
 import { useBudget } from './store';
 import { buildSuggestions } from './suggestions';
+import { scheduleReminders } from './notifications';
 import Dashboard from './components/Dashboard';
 import Emis, { type EmiSect } from './components/Emis';
 import Expenses from './components/Expenses';
@@ -98,7 +99,8 @@ export default function App() {
     return () => mq.removeEventListener('change', apply);
   }, [settings.theme]);
 
-  // back stack: close overlays → return to Home → exit only from Home
+  // back stack: close overlays → home top → scroll top → exit
+  const mainRef = useRef<HTMLElement>(null);
   const canGoBack = bellOpen || revOpen || yearOpen || tab !== 'dashboard';
   const goBack = () => {
     if (bellOpen || revOpen || yearOpen) {
@@ -107,11 +109,22 @@ export default function App() {
       setYearOpen(false);
       return;
     }
-    if (locked || tab === 'dashboard') {
+    if (locked) {
       CapacitorApp.exitApp();
       return;
     }
-    setTab('dashboard');
+    const m = mainRef.current;
+    if (tab !== 'dashboard') {
+      setTab('dashboard');
+      setDueFocus(null);
+      requestAnimationFrame(() => m?.scrollTo({ top: 0 }));
+      return;
+    }
+    if (m && m.scrollTop > 2) {
+      m.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    CapacitorApp.exitApp();
   };
   useEffect(() => {
     const handle = CapacitorApp.addListener('backButton', goBack);
@@ -180,6 +193,11 @@ export default function App() {
       buildSuggestions(expenses, incomes, emis, goals, settings, lents),
     [expenses, incomes, emis, goals, lents, settings]
   );
+
+  // reschedule local notifications whenever dues change
+  useEffect(() => {
+    scheduleReminders(emis, lents, settings.currency);
+  }, [emis, lents, settings.currency]);
 
   // bell shows only actionable alerts (warn/danger); tap → source page
   const alerts: Alert[] = useMemo(
@@ -374,7 +392,7 @@ export default function App() {
           </div>
         </>
       )}
-      <main>
+      <main ref={mainRef}>
         {tab === 'dashboard' && (
           <Dashboard
             sugs={allSugs}

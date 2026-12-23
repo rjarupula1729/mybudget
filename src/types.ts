@@ -3,6 +3,7 @@ export interface Income {
   date: string; // ISO yyyy-mm-dd
   amount: number;
   source: string; // e.g. Salary, Freelance
+  note?: string; // details — which client, which investment, etc.
 }
 
 export interface Expense {

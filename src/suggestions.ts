@@ -6,6 +6,7 @@ import {
   emiForMonth,
   fmtMoney,
   incomeForMonth,
+  lentBalance,
   monthKey,
   monthsUntil,
   netBorrMonth,
@@ -359,7 +360,7 @@ export function buildSuggestions(
 
   // pending lends idle 15+ days → follow-up reminders
   for (const l of lents) {
-    const pending = l.amount - l.repaid.reduce((a, r) => a + r.amount, 0);
+    const pending = lentBalance(l); // principal + accrued − repaid
     if (pending <= 0) continue;
     const days = Math.floor(
       (Date.now() - new Date(l.date + 'T00:00:00').getTime()) / 86_400_000
@@ -383,6 +384,30 @@ export function buildSuggestions(
         sect: 'lent',
         targetId: `lent-${l.id}`,
         text: `${fmtMoney(pending, c)} owed by ${l.person} — ${days} days since lent (follow-up #${cycle} due).`,
+      });
+  }
+
+  // backup-age nag — data lives only in IndexedDB on this device
+  const lastBak = Number(
+    localStorage.getItem('mybudget-last-backup') ?? 0
+  );
+  const hasData =
+    expenses.length + lents.length + emis.length + goals.length > 3;
+  if (hasData) {
+    const bakDays = lastBak
+      ? Math.floor((Date.now() - lastBak) / 86_400_000)
+      : Infinity;
+    if (bakDays === Infinity)
+      s.push({
+        level: 'warn',
+        tab: 'settings',
+        text: 'No backup yet — your data lives only on this device. Export one from Settings.',
+      });
+    else if (bakDays > 30)
+      s.push({
+        level: 'warn',
+        tab: 'settings',
+        text: `Backup is ${bakDays}d old — export a fresh copy from Settings.`,
       });
   }
 

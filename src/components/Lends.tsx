@@ -4,8 +4,12 @@ import type { Lent } from '../types';
 import {
   daysSinceISO,
   fmtMoney,
-  lentAccrued,
+  lentBalance,
+  lentInterestPaid,
   lentOutstanding,
+  lentRepaid,
+  lentRepayRows,
+  lentSettledTill,
   readImageFile,
   todayISO,
   waCard,
@@ -29,6 +33,7 @@ function pingDue(l: Lent): boolean {
 
 const daysSince = daysSinceISO;
 const outstanding = lentOutstanding;
+const balance = lentBalance;
 
 export default function Lends({
   focus,
@@ -56,7 +61,14 @@ export default function Lends({
     null
   );
   const [repayProof, setRepayProof] = useState<string | null>(null);
-  const [repayNote, setRepayNote] = useState('');
+  const [repayDate, setRepayDate] = useState(todayISO());
+  const [editFor, setEditFor] = useState<string | null>(null);
+  const [ePerson, setEPerson] = useState('');
+  const [eAmount, setEAmount] = useState('');
+  const [eDate, setEDate] = useState(todayISO());
+  const [eNote, setENote] = useState('');
+  const [eRate, setERate] = useState('');
+  const [eMode, setEMode] = useState<'cash' | 'online' | null>(null);
   const [proofDest, setProofDest] = useState<'record' | 'repay'>(
     'record'
   );
@@ -108,11 +120,27 @@ export default function Lends({
   };
 
   const lentOut = lents.filter((l) => !l.borrowed);
-  const active = lentOut.filter((l) => outstanding(l) > 0);
-  const settled = lentOut.filter((l) => outstanding(l) <= 0);
-  const totalOut = active.reduce((a, l) => a + outstanding(l), 0);
-  const totalInt = active.reduce((a, l) => a + lentAccrued(l), 0);
-  const dueFollowUp = active.filter(pingDue).length;
+  // debt = principal + accrued interest; settled only when combined
+  // total is covered — leftover interest keeps counting as balance
+  const active = lentOut.filter((l) => balance(l) > 0);
+  const settled = lentOut.filter((l) => balance(l) <= 0);
+  const totalOut = active.reduce(
+    (a, l) => a + Math.max(0, outstanding(l)),
+    0
+  );
+  const totalInt = active.reduce(
+    (a, l) => a + (balance(l) - Math.max(0, outstanding(l))),
+    0
+  );
+  // repaid toward principal + interest received over principal
+  const receivedTotal = lentOut.reduce(
+    (a, l) => a + lentRepaid(l),
+    0
+  );
+  const intReceived = lentOut.reduce(
+    (a, l) => a + lentInterestPaid(l),
+    0
+  );
 
   const people = [
     ...lentOut
@@ -128,7 +156,8 @@ export default function Lends({
           cash: false,
           online: false,
         };
-        const out = outstanding(l);
+        const out =
+          Math.max(0, outstanding(l)) || Math.max(0, balance(l));
         if (out > 0) {
           p.out += out;
           p.n += 1;
@@ -205,8 +234,8 @@ export default function Lends({
       ['Amount', fmtMoney(last.amount, c)],
       ['On', last.date],
       ...(last.mode ? ([['Via', last.mode]] as [string, string][]) : []),
-      ['Received so far', fmtMoney(l.amount - outstanding(l), c)],
-      ['Still pending', fmtMoney(outstanding(l), c)],
+      ['Received so far', fmtMoney(lentRepaid(l), c)],
+      ['Still pending', fmtMoney(balance(l), c)],
     ];
     const total: [string, string] = [
       'RECEIVED',
@@ -227,16 +256,22 @@ export default function Lends({
       ...(l.mode ? ([['Via', l.mode]] as [string, string][]) : []),
       [l.rate ? 'Rate' : 'Type', l.rate ? `${l.rate}%/yr` : 'friendly'],
       ...(l.note ? ([['Note', l.note]] as [string, string][]) : []),
-      ...l.repaid.map(
-        (r): [string, string] => [
-          ` ${r.date}${r.mode ? ` · ${r.mode}` : ''}`,
-          fmtMoney(r.amount, c),
-        ]
-      ),
+      ...lentRepayRows(l).map(({ r, split }): [string, string] => [
+        ` ${r.date}${r.mode ? ` · ${r.mode}` : ''}${
+          (l.rate ?? 0) > 0
+            ? split.interest > 0.005 && split.principal > 0.005
+              ? ` · ${fmtMoney(split.interest, c)} int + ${fmtMoney(split.principal, c)} prin`
+              : split.interest > 0.005
+                ? ' · interest'
+                : ' · principal'
+            : ''
+        }`,
+        fmtMoney(r.amount, c),
+      ]),
     ];
     const total: [string, string] = [
       'RECEIVED',
-      fmtMoney(l.amount - outstanding(l), c),
+      fmtMoney(lentRepaid(l), c),
     ];
     const note = 'All settled — thank you!';
     shareDueImage(
@@ -258,10 +293,10 @@ export default function Lends({
       .sort((a, b) => a.date.localeCompare(b.date));
     const lentTotal = recs.reduce((a, l) => a + l.amount, 0);
     const recv = recs.reduce(
-      (a, l) => a + l.amount - outstanding(l),
+      (a, l) => a + lentRepaid(l),
       0
     );
-    const pend = recs.reduce((a, l) => a + outstanding(l), 0);
+    const pend = recs.reduce((a, l) => a + balance(l), 0);
     const title = `STATEMENT — ${personView.toUpperCase()}`;
     const rows: [string, string][] = [
       ['Lent total', fmtMoney(lentTotal, c)],
@@ -269,7 +304,7 @@ export default function Lends({
       ...recs.map(
         (l): [string, string] => [
           ` ${l.date}`,
-          `${fmtMoney(l.amount, c)}${outstanding(l) <= 0 ? ' settled' : ''}`,
+          `${fmtMoney(l.amount, c)}${balance(l) <= 0 ? ' settled' : ''}`,
         ]
       ),
     ];
@@ -296,17 +331,44 @@ export default function Lends({
     if (!amt || amt <= 0) return;
     addRepayment(
       l.id,
-      todayISO(),
-      Math.min(amt, outstanding(l)),
+      repayDate || todayISO(),
+      Math.min(amt, balance(l)),
       repayMode ?? undefined,
       repayMode === 'online' ? (repayProof ?? undefined) : undefined,
-      repayMode === 'cash' ? repayNote.trim() || 'confirmed' : undefined
+      repayMode === 'cash' ? 'confirmed' : undefined
     );
     setRepayFor(null);
     setRepayAmt('');
     setRepayMode(null);
     setRepayProof(null);
-    setRepayNote('');
+    setRepayDate(todayISO());
+  };
+
+  const openEdit = (l: Lent) => {
+    setEditFor(l.id);
+    setEPerson(l.person);
+    setEAmount(String(l.amount));
+    setEDate(l.date);
+    setENote(l.note);
+    setERate(l.rate ? String(l.rate) : '');
+    setEMode(l.mode ?? null);
+    setRepayFor(null);
+    setCalcFor(null);
+  };
+
+  const submitEdit = (l: Lent) => {
+    const amt = parseFloat(eAmount);
+    const r = parseFloat(eRate);
+    if (!ePerson.trim() || !amt || amt <= 0 || !eDate) return;
+    updateLent(l.id, {
+      person: ePerson.trim(),
+      amount: amt,
+      date: eDate,
+      note: eNote.trim(),
+      mode: eMode ?? undefined,
+      rate: !isNaN(r) && r > 0 ? r : undefined,
+    });
+    setEditFor(null);
   };
 
   const visible = personView
@@ -405,26 +467,42 @@ export default function Lends({
       {personView === null && (
         <>
           <div className="stats">
-            <div className="card stat">
-              <span className="stat-label">Outstanding</span>
-              <span className="stat-value">
-                {fmtMoney(totalOut, c)}
-                <small className="stat-sub">
-                  {active.length}{' '}
-                  {active.length === 1 ? 'entry' : 'entries'}
-                  {totalInt > 0 &&
-                    ` · +${fmtMoney(totalInt, c)} interest`}
-                </small>
-              </span>
-            </div>
-            <div className="card stat">
-              <span className="stat-label">Follow-ups due</span>
-              <span className="stat-value">
-                {dueFollowUp}
-                <small className="stat-sub">
-                  {REMIND_FRIENDLY}d friendly · 6mo interest
-                </small>
-              </span>
+            <div
+              className="card stat"
+              style={{ flexDirection: 'row', gap: 0 }}
+            >
+              <div>
+                <span className="stat-label">Outstanding</span>
+                <span
+                  className="stat-value"
+                  style={{ color: 'var(--good)' }}
+                >
+                  {fmtMoney(totalOut, c)}
+                  <small className="stat-sub">
+                    {totalInt > 0
+                      ? `+${fmtMoney(totalInt, c)} int · `
+                      : ''}
+                    {active.length}{' '}
+                    {active.length === 1 ? 'entry' : 'entries'}
+                  </small>
+                </span>
+              </div>
+              <div
+                style={{ marginLeft: 'auto', textAlign: 'right' }}
+              >
+                <span className="stat-label">received</span>
+                <span
+                  className="stat-value"
+                  style={{ color: 'var(--teal)' }}
+                >
+                  {fmtMoney(receivedTotal, c)}
+                  <small className="stat-sub">
+                    {intReceived > 0
+                      ? `incl. +${fmtMoney(intReceived, c)} interest`
+                      : 'paid back so far'}
+                  </small>
+                </span>
+              </div>
             </div>
           </div>
 
@@ -512,7 +590,7 @@ export default function Lends({
                 </span>
               )}
               <span className="amt" style={{ color: 'var(--good)' }}>
-                {fmtMoney(p.out, c)} ›
+                {p.out > 0 ? `${fmtMoney(p.out, c)} ›` : `₹0 ✓`}
               </span>
             </div>
           ))}
@@ -555,9 +633,23 @@ export default function Lends({
                 <small className="stat-sub">
                   pending{' '}
                   {fmtMoney(
-                    visible.reduce((a, l) => a + outstanding(l), 0),
+                    visible.reduce(
+                      (a, l) => a + Math.max(0, outstanding(l)),
+                      0
+                    ),
                     c
                   )}
+                  {(() => {
+                    const intPart = visible.reduce(
+                      (a, l) =>
+                        a +
+                        (balance(l) - Math.max(0, outstanding(l))),
+                      0
+                    );
+                    return intPart > 0
+                      ? ` +${fmtMoney(intPart, c)} int`
+                      : '';
+                  })()}
                 </small>
               </span>
             </div>
@@ -570,10 +662,22 @@ export default function Lends({
                 {fmtMoney(
                   lentOut
                     .filter((l) => l.person === personView)
-                    .reduce((a, l) => a + l.amount - outstanding(l), 0),
+                    .reduce((a, l) => a + lentRepaid(l), 0),
                   c
                 )}
-                <small className="stat-sub">paid back so far</small>
+                <small className="stat-sub">
+                  {(() => {
+                    const ir = lentOut
+                      .filter((l) => l.person === personView)
+                      .reduce(
+                        (a, l) => a + lentInterestPaid(l),
+                        0
+                      );
+                    return ir > 0
+                      ? `incl. +${fmtMoney(ir, c)} interest`
+                      : 'paid back so far';
+                  })()}
+                </small>
               </span>
             </div>
           </div>
@@ -594,7 +698,7 @@ export default function Lends({
                 <strong>{l.person}</strong>
                 <div className="muted small">
                   <div>
-                    {fmtMoney(outstanding(l), c)} pending
+                    {fmtMoney(Math.max(0, outstanding(l)), c)} pending
                     {l.mode ? ` · ${l.mode}` : ''}
                   </div>
                   <div>· lent {l.date}</div>
@@ -605,14 +709,20 @@ export default function Lends({
                       : 'friendly'}
                     {l.note ? ` · ${l.note}` : ''}
                   </div>
-                  {lentAccrued(l) > 0 && (
+                  {balance(l) - Math.max(0, outstanding(l)) > 0 && (
                     <>
-                      <div>· int → +{fmtMoney(lentAccrued(l), c)}</div>
                       <div>
-                        · pay →{' '}
-                        {fmtMoney(outstanding(l) + lentAccrued(l), c)}
+                        · int → +
+                        {fmtMoney(
+                          balance(l) - Math.max(0, outstanding(l)),
+                          c
+                        )}
                       </div>
+                      <div>· pay → {fmtMoney(balance(l), c)}</div>
                     </>
+                  )}
+                  {lentSettledTill(l) && (
+                    <div>· int settled till {lentSettledTill(l)}</div>
                   )}
                 </div>
               </div>
@@ -651,6 +761,14 @@ export default function Lends({
                 </button>
                 <button
                   className="btn icon"
+                  onClick={() => openEdit(l)}
+                  aria-label="Edit lent entry"
+                  title="Edit"
+                >
+                  ✎
+                </button>
+                <button
+                  className="btn icon"
                   onClick={() => deleteLent(l.id)}
                   aria-label="Delete lent entry"
                 >
@@ -670,14 +788,23 @@ export default function Lends({
             )}
             {l.repaid.length > 0 && (
               <div className="muted small">
-                Repaid {fmtMoney(l.amount - outstanding(l), c)} of{' '}
+                Repaid {fmtMoney(lentRepaid(l), c)} of{' '}
                 {fmtMoney(l.amount, c)} · {days} days ago
                 {l.repaid[l.repaid.length - 1].mode
                   ? ` · ${l.repaid[l.repaid.length - 1].mode}`
                   : ''}
-                {l.repaid.map((r, i) => (
-                  <div key={i} style={{ marginTop: 2 }}>
+                {lentRepayRows(l).map(({ r, idx, split }) => (
+                  <div key={idx} style={{ marginTop: 2 }}>
                     {r.date} · {fmtMoney(r.amount, c)}
+                    {(l.rate ?? 0) > 0 &&
+                      ` · ${
+                        split.interest > 0.005 &&
+                        split.principal > 0.005
+                          ? `${fmtMoney(split.interest, c)} int + ${fmtMoney(split.principal, c)} principal`
+                          : split.interest > 0.005
+                            ? 'interest'
+                            : 'principal'
+                      }`}
                     {r.mode ? ` · ${r.mode}` : ''}
                     {r.note ? ` · ${r.note}` : ''}
                     {r.proof ? (
@@ -695,27 +822,123 @@ export default function Lends({
                         onClick={() =>
                           setPreview({
                             lentId: l.id,
-                            repayIdx: i,
+                            repayIdx: idx,
                             src: r.proof!,
                           })
                         }
                       />
                     ) : (
                       <button
-                        className="btn mini"
+                        className="btn icon"
+                        aria-label="Attach payment proof"
                         title="Attach payment proof"
                         onClick={() => {
                           setProofDest('record');
-                          setProofFor({ id: l.id, repayIdx: i });
+                          setProofFor({ id: l.id, repayIdx: idx });
                           fileRef.current?.click();
                         }}
                       >
-                        📎 payment proof
+                        📎
                       </button>
                     )}
+                    <button
+                      className="btn icon"
+                      aria-label="Delete repayment"
+                      title="Delete repayment"
+                      onClick={() =>
+                        updateLent(l.id, {
+                          repaid: l.repaid.filter((_, j) => j !== idx),
+                        })
+                      }
+                    >
+                      ×
+                    </button>
                   </div>
                 ))}
               </div>
+            )}
+            {editFor === l.id && (
+              <form
+                className="form"
+                onSubmit={(ev) => {
+                  ev.preventDefault();
+                  submitEdit(l);
+                }}
+              >
+                <input
+                  type="text"
+                  placeholder="Person's name"
+                  value={ePerson}
+                  onChange={(e) => setEPerson(e.target.value)}
+                  required
+                />
+                <div className="form-row">
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    step="1"
+                    placeholder={`Amount (${c})`}
+                    value={eAmount}
+                    onChange={(e) => setEAmount(e.target.value)}
+                    required
+                  />
+                  <input
+                    type="date"
+                    value={eDate}
+                    onChange={(e) => setEDate(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="form-row">
+                  <input
+                    type="text"
+                    placeholder="Note (optional)"
+                    value={eNote}
+                    onChange={(e) => setENote(e.target.value)}
+                  />
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    step="0.1"
+                    placeholder="Interest %/yr (optional)"
+                    aria-label="Interest rate per year"
+                    value={eRate}
+                    onChange={(e) => setERate(e.target.value)}
+                  />
+                </div>
+                <div className="chart-toggle">
+                  <span
+                    className="muted small"
+                    style={{ alignSelf: 'center' }}
+                  >
+                    Given via
+                  </span>
+                  {(['cash', 'online'] as const).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      className={`ct-btn${eMode === m ? ' active' : ''}`}
+                      onClick={() => setEMode(m)}
+                    >
+                      {m === 'cash' ? '💵 Cash' : '📱 Online'}
+                    </button>
+                  ))}
+                </div>
+                <div className="btn-row">
+                  <button className="btn mini" type="submit" disabled={!eMode}>
+                    Save changes
+                  </button>
+                  <button
+                    className="btn mini"
+                    type="button"
+                    onClick={() => setEditFor(null)}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
             )}
             {repayFor === l.id ? (
               repayMode === null ? (
@@ -741,19 +964,94 @@ export default function Lends({
                   </button>
                 </div>
               ) : (
+                <>
+                <div className="btn-row">
+                  <button
+                    className="btn mini"
+                    type="button"
+                    title="Principal left"
+                    onClick={() =>
+                      setRepayAmt(
+                        String(
+                          Math.max(0, Math.round(outstanding(l)))
+                        )
+                      )
+                    }
+                  >
+                    {fmtMoney(Math.max(0, outstanding(l)), c)}{' '}
+                    principal
+                  </button>
+                  {(l.rate ?? 0) > 0 && (
+                    <>
+                      <button
+                        className="btn mini"
+                        type="button"
+                        title="Interest accrued so far"
+                        onClick={() =>
+                          setRepayAmt(
+                            (
+                              balance(l) -
+                              Math.max(0, outstanding(l))
+                            ).toFixed(2)
+                          )
+                        }
+                      >
+                        +
+                        {fmtMoney(
+                          balance(l) -
+                            Math.max(0, outstanding(l)),
+                          c
+                        )}{' '}
+                        int
+                      </button>
+                      <button
+                        className="btn mini"
+                        type="button"
+                        title="Full payoff — principal + interest"
+                        onClick={() =>
+                          setRepayAmt(
+                            String(Math.ceil(balance(l)))
+                          )
+                        }
+                      >
+                        {fmtMoney(balance(l), c)} total
+                      </button>
+                    </>
+                  )}
+                </div>
                 <div className="topup">
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    min="0"
-                    step="1"
-                    placeholder={`Repay amount (${c})`}
-                    value={repayAmt}
-                    onChange={(e) => setRepayAmt(e.target.value)}
-                    autoFocus
-                  />
+                  <div
+                    style={{
+                      display: 'flex',
+                      gap: 6,
+                      flex: '1 1 100%',
+                    }}
+                  >
+                    <input
+                      type="date"
+                      value={repayDate}
+                      onChange={(e) => setRepayDate(e.target.value)}
+                      aria-label="Payment date"
+                      title="Payment date"
+                      style={{
+                        flex: '0 0 auto',
+                        width: '8.5em',
+                        minWidth: 0,
+                      }}
+                    />
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      min="0"
+                      step="1"
+                      placeholder={`Repay amount (${c})`}
+                      value={repayAmt}
+                      onChange={(e) => setRepayAmt(e.target.value)}
+                      autoFocus
+                    />
+                  </div>
                   <button className="btn" onClick={() => submitRepay(l)}>
-                    Save
+                    Paid
                   </button>
                   <button
                     className="btn secondary"
@@ -761,7 +1059,6 @@ export default function Lends({
                       setRepayFor(null);
                       setRepayMode(null);
                       setRepayProof(null);
-                      setRepayNote('');
                     }}
                   >
                     Cancel
@@ -791,15 +1088,8 @@ export default function Lends({
                       )}
                     </>
                   )}
-                  {repayMode === 'cash' && (
-                    <input
-                      type="text"
-                      placeholder="Confirm note (e.g. hand-to-hand)"
-                      value={repayNote}
-                      onChange={(e) => setRepayNote(e.target.value)}
-                    />
-                  )}
                 </div>
+                </>
               )
             ) : (
               <div className="btn-row">
@@ -807,8 +1097,10 @@ export default function Lends({
                   className="btn mini"
                   onClick={() => {
                     setRepayFor(l.id);
-                    setRepayAmt(String(outstanding(l)));
+                    // default to full payoff — principal + interest
+                    setRepayAmt(String(Math.ceil(balance(l))));
                     setRepayMode(null);
+                    setRepayDate(todayISO());
                   }}
                 >
                   Record repayment
@@ -841,8 +1133,8 @@ export default function Lends({
                 shareRows={[
                   [' Principal', fmtMoney(l.amount, c)],
                   [' Lent on', l.date],
-                  [' Repaid', fmtMoney(l.amount - outstanding(l), c)],
-                  [' Pending', fmtMoney(outstanding(l), c)],
+                  [' Repaid', fmtMoney(lentRepaid(l), c)],
+                  [' Pending', fmtMoney(balance(l), c)],
                 ]}
               />
             )}
@@ -910,7 +1202,8 @@ export default function Lends({
                       />
                     ) : (
                       <button
-                        className="btn mini"
+                        className="btn icon"
+                        aria-label="Attach lent proof"
                         title="Attach lent proof"
                         onClick={() => {
                           setProofDest('record');
@@ -918,15 +1211,24 @@ export default function Lends({
                           fileRef.current?.click();
                         }}
                       >
-                        📎 lent proof
+                        📎
                       </button>
                     )}
                   </div>
                 </div>
                 <div className="muted small">
-                  {l.repaid.map((r, i) => (
-                  <div key={i} style={{ marginTop: 2 }}>
+                  {lentRepayRows(l).map(({ r, idx, split }) => (
+                  <div key={idx} style={{ marginTop: 2 }}>
                     {r.date} · {fmtMoney(r.amount, c)}
+                    {(l.rate ?? 0) > 0 &&
+                      ` · ${
+                        split.interest > 0.005 &&
+                        split.principal > 0.005
+                          ? `${fmtMoney(split.interest, c)} int + ${fmtMoney(split.principal, c)} principal`
+                          : split.interest > 0.005
+                            ? 'interest'
+                            : 'principal'
+                      }`}
                     {r.mode ? ` · ${r.mode}` : ''}
                     {r.note ? ` · ${r.note}` : ''}
                     {r.proof ? (
@@ -944,26 +1246,46 @@ export default function Lends({
                         onClick={() =>
                           setPreview({
                             lentId: l.id,
-                            repayIdx: i,
+                            repayIdx: idx,
                             src: r.proof!,
                           })
                         }
                       />
                     ) : (
                       <button
-                        className="btn mini"
+                        className="btn icon"
+                        aria-label="Attach payment proof"
                         title="Attach payment proof"
                         onClick={() => {
                           setProofDest('record');
-                          setProofFor({ id: l.id, repayIdx: i });
+                          setProofFor({ id: l.id, repayIdx: idx });
                           fileRef.current?.click();
                         }}
                       >
-                        📎 payment proof
+                        📎
                       </button>
                     )}
+                    <button
+                      className="btn icon"
+                      aria-label="Delete repayment"
+                      title="Delete repayment"
+                      onClick={() =>
+                        updateLent(l.id, {
+                          repaid: l.repaid.filter((_, j) => j !== idx),
+                        })
+                      }
+                    >
+                      ×
+                    </button>
                   </div>
                 ))}
+                {(l.rate ?? 0) > 0 && (
+                  <div style={{ marginTop: 4 }}>
+                    paid {fmtMoney(lentRepaid(l), c)} —{' '}
+                    {fmtMoney(l.amount, c)} principal +{' '}
+                    {fmtMoney(lentInterestPaid(l), c)} interest
+                  </div>
+                )}
                 </div>
                 <div className="btn-row" style={{ marginTop: 8 }}>
                   <button

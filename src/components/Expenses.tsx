@@ -9,6 +9,7 @@ import {
   currentMonthKey,
   daysInMonth,
   fmtMoney,
+  isoDaysAgo,
   monthKey,
   ordinalNum,
   todayISO,
@@ -68,6 +69,8 @@ export default function Expenses({
     .filter((e) => monthKey(e.date) === month)
     .sort((a, b) => b.date.localeCompare(a.date));
   const query = search.trim().toLowerCase();
+  const [view, setView] = useState<'month' | '30d' | 'last'>('month');
+  const [lastN, setLastN] = useState(20);
   const shown = query
     ? expenses
         .filter(
@@ -78,7 +81,25 @@ export default function Expenses({
         )
         .sort((a, b) => b.date.localeCompare(a.date))
         .slice(0, 50)
-    : monthExp;
+    : view === 'month'
+      ? monthExp
+      : view === '30d'
+        ? expenses
+            .filter((e) => e.date >= isoDaysAgo(30))
+            .sort((a, b) => b.date.localeCompare(a.date))
+        : [...expenses]
+            .sort((a, b) => b.date.localeCompare(a.date))
+            .slice(0, lastN);
+  const dayGroups: { date: string; items: Expense[]; total: number }[] = [];
+  for (const e of shown) {
+    const g = dayGroups[dayGroups.length - 1];
+    if (g && g.date === e.date) {
+      g.items.push(e);
+      g.total += e.amount;
+    } else {
+      dayGroups.push({ date: e.date, items: [e], total: e.amount });
+    }
+  }
   const total = monthExp.reduce((a, e) => a + e.amount, 0);
 
   const extraCats = [
@@ -474,9 +495,45 @@ export default function Expenses({
       </div>
 
       <div className="card">
-        <h3>
-          Entries{query && <span className="muted"> — all months</span>}
-        </h3>
+        <div className="chart-head">
+          <h3>
+            Entries{query && <span className="muted"> — all months</span>}
+          </h3>
+          {!query && (
+            <div className="chart-toggle">
+              <button
+                className={`ct-btn ${view === 'month' ? 'active' : ''}`}
+                onClick={() => setView('month')}
+              >
+                Month
+              </button>
+              <button
+                className={`ct-btn ${view === '30d' ? 'active' : ''}`}
+                onClick={() => setView('30d')}
+              >
+                30 days
+              </button>
+              <select
+                className={`ct-select ${view === 'last' ? 'active' : ''}`}
+                value={view === 'last' ? String(lastN) : 'pick'}
+                onChange={(e) => {
+                  setLastN(Number(e.target.value));
+                  setView('last');
+                }}
+                aria-label="Show last N transactions"
+              >
+                <option value="pick" disabled hidden>
+                  Last
+                </option>
+                {[10, 20, 50, 100].map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
         <input
           className="search"
           type="search"
@@ -486,37 +543,46 @@ export default function Expenses({
         />
         {shown.length === 0 ? (
           <p className="muted">
-            {query ? 'No matches.' : 'Nothing logged for this month.'}
+            {query
+              ? 'No matches.'
+              : view === 'month'
+                ? 'Nothing logged for this month.'
+                : 'Nothing logged.'}
           </p>
         ) : (
-          shown.map((e) => (
-            <div
-              className={e.id === dupeId ? 'row row-dupe' : 'row'}
-              id={`exp-${e.id}`}
-              key={e.id}
-            >
-              <div className="row-main">
-                <span className="chip">{e.category}</span>
-                <span className="row-note">
-                  {e.note || '—'}
-                  <small className="muted"> {e.date}</small>
-                </span>
+          dayGroups.map((g) => (
+            <div key={g.date}>
+              <div className="day-head">
+                <span>{g.date}</span>
+                <span className="muted">{fmtMoney(g.total, c)}</span>
               </div>
-              <span className="amt">{fmtMoney(e.amount, c)}</span>
-              <button
-                className="btn icon"
-                onClick={() => startEdit(e)}
-                aria-label="Edit expense"
-              >
-                ✎
-              </button>
-              <button
-                className="btn icon"
-                onClick={() => deleteExpense(e.id)}
-                aria-label="Delete expense"
-              >
-                ×
-              </button>
+              {g.items.map((e) => (
+                <div
+                  className={e.id === dupeId ? 'row row-dupe' : 'row'}
+                  id={`exp-${e.id}`}
+                  key={e.id}
+                >
+                  <div className="row-main">
+                    <span className="chip">{e.category}</span>
+                    <span className="row-note">{e.note || '—'}</span>
+                  </div>
+                  <span className="amt">{fmtMoney(e.amount, c)}</span>
+                  <button
+                    className="btn icon"
+                    onClick={() => startEdit(e)}
+                    aria-label="Edit expense"
+                  >
+                    ✎
+                  </button>
+                  <button
+                    className="btn icon"
+                    onClick={() => deleteExpense(e.id)}
+                    aria-label="Delete expense"
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
             </div>
           ))
         )}

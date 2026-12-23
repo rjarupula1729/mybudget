@@ -12,6 +12,7 @@ import {
   fmtCompact,
   fmtMoney,
   incomeForMonth,
+  lentBalance,
   monthKey,
   monthLabel,
   monthShort,
@@ -240,8 +241,7 @@ export default function Dashboard({
         });
     }
     for (const l of lents) {
-      const pending =
-        l.amount - l.repaid.reduce((a, r2) => a + r2.amount, 0);
+      const pending = lentBalance(l); // principal + accrued − repaid
       if (pending <= 0) continue;
       const days = Math.floor(
         (Date.now() - new Date(l.date + 'T00:00:00').getTime()) /
@@ -855,45 +855,6 @@ export default function Dashboard({
           );
         })()}
 
-      {dueSoon.length > 0 && (
-        <div className="card">
-          <h3>Due this week</h3>
-          {dueSoon.map((it, i) => (
-            <div
-              className="row row-link"
-              key={`${it.label}-${i}`}
-              onClick={() => onOpenDue(it.go)}
-            >
-              <div className="row-main">
-                <span className="row-note">
-                  {it.label}{' '}
-                  <small className={it.late ? 'due-late' : 'muted'}>
-                    · {it.when}
-                  </small>
-                </span>
-              </div>
-              {it.snooze && (
-                <button
-                  className="btn mini"
-                  title="Remind at the next follow-up cycle"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    updateLent(it.snooze!.id, {
-                      snoozeCycle: it.snooze!.cycle,
-                    });
-                  }}
-                >
-                  🕕 Later
-                </button>
-              )}
-              <span className="amt amt-go">
-                {fmtCompact(it.amt, c)} ›
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
-
       <div className="card">
         <div className="chart-head">
           <h3>
@@ -1166,6 +1127,45 @@ export default function Dashboard({
           </div>
         )}
       </div>
+
+      {dueSoon.length > 0 && (
+        <div className="card">
+          <h3>Needs attention</h3>
+          {dueSoon.map((it, i) => (
+            <div
+              className="row row-link"
+              key={`${it.label}-${i}`}
+              onClick={() => onOpenDue(it.go)}
+            >
+              <div className="row-main">
+                <span className="row-note">
+                  {it.label}{' '}
+                  <small className={it.late ? 'due-late' : 'muted'}>
+                    · {it.when}
+                  </small>
+                </span>
+              </div>
+              {it.snooze && (
+                <button
+                  className="btn mini"
+                  title="Remind at the next follow-up cycle"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    updateLent(it.snooze!.id, {
+                      snoozeCycle: it.snooze!.cycle,
+                    });
+                  }}
+                >
+                  🕕 Later
+                </button>
+              )}
+              <span className="amt amt-go">
+                {fmtCompact(it.amt, c)} ›
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
 
       <div className="card">
         <h3>Where to control</h3>
