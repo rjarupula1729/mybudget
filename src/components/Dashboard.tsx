@@ -1654,19 +1654,15 @@ export default function Dashboard({
                     <title>{`${monthShort(p.k)}: ${fmtMoney(p.v, c)} — tap to show in the donut`}</title>
                   </circle>
                 ))}
-                {pts.map(
-                  (p) =>
-                    p.v !== 0 && (
-                      <text
-                        key={`v-${p.k}`}
-                        x={p === last ? p.x - 2 : p.x}
-                        y={Math.max(p.y - 7, 9)}
-                        textAnchor={p === last ? 'end' : 'middle'}
-                        className="line-val"
-                      >
-                        {fmtCompact(p.v, c)}
-                      </text>
-                    )
+                {last.v !== 0 && (
+                  <text
+                    x={last.x - 2}
+                    y={Math.max(last.y - 7, 9)}
+                    textAnchor="end"
+                    className="line-val"
+                  >
+                    {fmtCompact(last.v, c)}
+                  </text>
                 )}
               </svg>
               <div className="line-labels">
