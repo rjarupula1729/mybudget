@@ -1,4 +1,9 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
 import { useBudget } from '../store';
 import type { Suggestion } from '../suggestions';
 import {
@@ -51,6 +56,7 @@ export interface DueNav {
   sect?: 'emi' | 'lent' | 'borrow';
   targetId?: string;
   person?: string;
+  date?: string; // ISO yyyy-mm-dd — drill to a day's entries
 }
 
 export default function Dashboard({
@@ -78,6 +84,8 @@ export default function Dashboard({
     updateLent,
   } = useBudget();
   const [view, setView] = useState<View>('all');
+  const [selMonth, setSelMonth] = useState<string | null>(null);
+  const [selSlice, setSelSlice] = useState<string | null>(null);
   const [chartType, setChartType] = useState<'bar' | 'line' | 'daily'>(
     'bar'
   );
@@ -85,8 +93,11 @@ export default function Dashboard({
   const [applied, setApplied] = useState<string[]>([]);
   const [remDate, setRemDate] = useState(todayISO());
   const [remNote, setRemNote] = useState('');
+  const [remOpen, setRemOpen] = useState(false);
   const c = settings.currency;
   const month = currentMonthKey();
+  // donut shows the picked trend month; null → default current month
+  const donutMonth = selMonth ?? month;
 
   const monthExp = useMemo(
     () => expenses.filter((e) => monthKey(e.date) === month),
@@ -303,23 +314,51 @@ export default function Dashboard({
   }, [activeEmis, recurring, lents, month]);
 
   // days in a row ending yesterday under a day's fair share of income —
-  // today's spend is still incomplete so it can't break the streak
+  // today's spend is still incomplete so it can't break the streak;
+  // `over` counts the days that blew the share (the "fiery" ones)
   const streak = useMemo(() => {
-    if (moneyIn <= 0) return 0;
+    if (moneyIn <= 0) return { n: 0, over: 0 };
     const share = moneyIn / daysInMonth(month);
     const byDay = new Map<string, number>();
     for (const e of monthExp) {
       if (e.note === 'EMI') continue; // EMI debits would break it unfairly
       byDay.set(e.date, (byDay.get(e.date) ?? 0) + e.amount);
     }
-    let n = 0;
+    let n = 0,
+      over = 0,
+      broke = false;
     for (let d = new Date().getDate() - 1; d >= 1; d--) {
       const iso = `${month}-${String(d).padStart(2, '0')}`;
-      if ((byDay.get(iso) ?? 0) <= share) n++;
-      else break;
+      if ((byDay.get(iso) ?? 0) > share) {
+        over++;
+        broke = true;
+      } else if (!broke) n++;
     }
-    return n;
+    return { n, over };
   }, [monthExp, moneyIn, month]);
+
+  // budget pacing — categories spending ahead of the month's clock
+  const pacing = useMemo(() => {
+    const out: {
+      cat: string;
+      spent: number;
+      limit: number;
+      pct: number;
+      over: boolean;
+    }[] = [];
+    const elapsed = (new Date().getDate() / daysInMonth(month)) * 100;
+    for (const cat of Object.keys(settings.budgets)) {
+      const limit = settings.budgets[cat];
+      if (!limit) continue;
+      const spent = monthExp
+        .filter((e) => e.category === cat)
+        .reduce((a, e) => a + e.amount, 0);
+      const pct = (spent / limit) * 100;
+      if (pct >= 100 || pct >= elapsed + 10)
+        out.push({ cat, spent, limit, pct, over: pct >= 100 });
+    }
+    return out.sort((a, b) => b.pct - a.pct);
+  }, [settings.budgets, monthExp, month]);
 
   // no-spend streak — consecutive clean days ending yesterday, with the
   // all-time best kept on-device (Duolingo-style motivator)
@@ -362,53 +401,143 @@ export default function Dashboard({
         color: PALETTE[i % PALETTE.length],
       }));
 
-  const byCat = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const e of monthExp)
-      m.set(e.category, (m.get(e.category) ?? 0) + e.amount);
-    return m;
-  }, [monthExp]);
-  const spentSlices = slice([...byCat.entries()]);
-  if (lentOut > 0)
-    spentSlices.push({ label: 'Lent', value: lentOut, color: '#d97706' });
-  if (borrOut > 0)
-    spentSlices.push({
-      label: 'Borrow repaid',
-      value: borrOut,
-      color: '#b45309',
-    });
+  // donut slices for any month — recomputed per picked month so the
+  // trend chart can drive which month the donut shows
+  const donutFor = (
+    mk: string,
+    v: View
+  ): { slices: Slice[]; center: string } => {
+    const ex = expenses.filter((e) => monthKey(e.date) === mk);
+    const incs = incomes.filter((i) => monthKey(i.date) === mk);
+    const sp = ex.reduce((a, e) => a + e.amount, 0);
+    const em = emiForMonth(mk, emis);
+    const lI = lentInMonth(mk, lents);
+    const lO = lentOutMonth(mk, lents);
+    const bI = borrInMonth(mk, lents);
+    const bO = borrOutMonth(mk, lents);
+    const incomeM = incomeForMonth(mk, incomes);
+    const inM = incomeM + bI + lI;
+    const outM = sp + lO + bO;
+    const estM = inM - outM - em;
+    const gAdd = goalAddIn(mk);
+    const freeM = estM - gAdd;
+    const rateM = inM > 0 ? (estM / inM) * 100 : null;
+    const gAddOf = (g: (typeof goals)[number]) =>
+      (g.history ?? [])
+        .filter((h) => monthKey(h.date) === mk)
+        .reduce((a, h) => a + h.amount, 0);
 
-  const emiSlices = activeEmis
-    .filter((e) => emiDueInMonth(e, month))
-    .map((e, i) => ({
-      label: e.name,
-      value: e.amount,
-      color: PALETTE[i % PALETTE.length],
-    }));
+    const catM = new Map<string, number>();
+    for (const e of ex)
+      catM.set(e.category, (catM.get(e.category) ?? 0) + e.amount);
+    const spentS = slice([...catM.entries()]);
+    if (lO > 0)
+      spentS.push({ label: 'Lent', value: lO, color: '#d97706' });
+    if (bO > 0)
+      spentS.push({
+        label: 'Borrow repaid',
+        value: bO,
+        color: '#b45309',
+      });
 
-  const bySource = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const i of monthInc)
-      m.set(i.source, (m.get(i.source) ?? 0) + i.amount);
-    return m;
-  }, [monthInc]);
-  const incomeSlices = monthInc.length
-    ? slice([...bySource.entries()])
-    : income > 0
-      ? [{ label: 'Default income', value: income, color: PALETTE[0] }]
-      : [];
-  if (borrIn > 0)
-    incomeSlices.push({
-      label: 'Borrowed',
-      value: borrIn,
-      color: '#8b5cf6',
-    });
-  if (lentIn > 0)
-    incomeSlices.push({
-      label: 'Lent back',
-      value: lentIn,
-      color: '#0891b2',
-    });
+    const emiS = emis
+      .filter((e) => emiDueInMonth(e, mk))
+      .map((e, i) => ({
+        label: e.name,
+        value: e.amount,
+        color: PALETTE[i % PALETTE.length],
+      }));
+
+    const srcM = new Map<string, number>();
+    for (const i of incs)
+      srcM.set(i.source, (srcM.get(i.source) ?? 0) + i.amount);
+    const incomeS = incs.length
+      ? slice([...srcM.entries()])
+      : incomeM > 0
+        ? [
+            {
+              label: 'Default income',
+              value: incomeM,
+              color: PALETTE[0],
+            },
+          ]
+        : [];
+    if (bI > 0)
+      incomeS.push({
+        label: 'Borrowed',
+        value: bI,
+        color: '#8b5cf6',
+      });
+    if (lI > 0)
+      incomeS.push({
+        label: 'Lent back',
+        value: lI,
+        color: '#0891b2',
+      });
+
+    const savingsS: Slice[] = goals
+      .map((g, i) => ({
+        label: g.name,
+        value: gAddOf(g),
+        color: PALETTE[i % PALETTE.length],
+      }))
+      .filter((sl) => sl.value > 0);
+    if (freeM > 0)
+      savingsS.push({
+        label: 'Balance',
+        value: freeM,
+        color: '#16a34a',
+      });
+    if (estM < 0)
+      savingsS.push({
+        label: 'Deficit',
+        value: -estM,
+        color: '#dc2626',
+      });
+
+    const allS: Slice[] = [];
+    if (outM > 0)
+      allS.push({
+        label: 'Expenses',
+        value: outM,
+        color: '#0d9488',
+      });
+    if (em > 0)
+      allS.push({ label: 'EMIs', value: em, color: '#64748b' });
+    if (inM > 0 && freeM > 0)
+      allS.push({
+        label: 'Balance',
+        value: freeM,
+        color: '#16a34a',
+      });
+    if (gAdd > 0)
+      allS.push({ label: 'Goals', value: gAdd, color: '#22c55e' });
+    if (estM < 0)
+      allS.push({
+        label: 'Deficit',
+        value: -estM,
+        color: '#dc2626',
+      });
+
+    const views: Record<View, { slices: Slice[]; center: string }> = {
+      all: {
+        slices: allS,
+        center:
+          rateM !== null
+            ? `${rateM.toFixed(0)}% saved`
+            : monthShort(mk),
+      },
+      spent: { slices: spentS, center: fmtCompact(outM, c) },
+      emis: { slices: emiS, center: `${fmtCompact(em, c)} due` },
+      income: { slices: incomeS, center: fmtCompact(inM, c) },
+      savings: {
+        slices: savingsS,
+        center: fmtCompact(gAdd + Math.max(freeM, 0), c),
+      },
+    };
+    return views[v];
+  };
+  const current = donutFor(donutMonth, view);
 
   const goalMonthAdd = (g: (typeof goals)[number]) =>
     (g.history ?? [])
@@ -431,75 +560,30 @@ export default function Dashboard({
       g.savedAmount >= g.targetAmount &&
       (g.history ?? []).some((h) => monthKey(h.date) === month)
   );
-  const savingsSlices: Slice[] = goals
-    .map((g, i) => ({
-      label: g.name,
-      value: goalMonthAdd(g),
-      color: PALETTE[i % PALETTE.length],
-    }))
-    .filter((s) => s.value > 0);
-  if (freeMonth > 0)
-    savingsSlices.push({
-      label: 'Balance',
-      value: freeMonth,
-      color: '#16a34a',
-    });
-  if (estMonth < 0)
-    savingsSlices.push({
-      label: 'Deficit',
-      value: -estMonth,
-      color: '#dc2626',
-    });
 
-  const allSlices: Slice[] = [];
-  if (moneyOut > 0)
-    allSlices.push({
-      label: 'Expenses',
-      value: moneyOut,
-      color: '#0d9488',
-    });
-  if (emiDue > 0)
-    allSlices.push({ label: 'EMIs', value: emiDue, color: '#64748b' });
-  if (moneyIn > 0 && freeMonth > 0)
-    allSlices.push({ label: 'Balance', value: freeMonth, color: '#16a34a' });
-  if (monthGoalAdd > 0)
-    allSlices.push({
-      label: 'Goals',
-      value: monthGoalAdd,
-      color: '#22c55e',
-    });
-  if (estMonth < 0)
-    allSlices.push({
-      label: 'Deficit',
-      value: -estMonth,
-      color: '#dc2626',
-    });
-
-  const views: Record<View, { slices: Slice[]; center: string }> = {
-    all: {
-      slices: allSlices,
-      center: rate !== null ? `${rate.toFixed(0)}% saved` : 'This month',
-    },
-    spent: {
-      slices: spentSlices,
-      center: fmtCompact(moneyOut, c),
-    },
-    emis: { slices: emiSlices, center: `${fmtCompact(emiDue, c)} due` },
-    income: {
-      slices: incomeSlices,
-      center: fmtCompact(moneyIn, c),
-    },
-    savings: {
-      slices: savingsSlices,
-      center: fmtCompact(monthGoalAdd + Math.max(freeMonth, 0), c),
-    },
+  // donut ↔ trend: a slice/legend tap drills into that metric (overview)
+  // or spotlights that series in the trend (already drilled)
+  const SLICE_VIEW: Record<string, View> = {
+    Expenses: 'spent',
+    EMIs: 'emis',
+    Balance: 'savings',
+    Goals: 'savings',
+    Deficit: 'savings',
+    Income: 'income',
   };
-
-  const current = views[view];
+  const pickSlice = (label: string) => {
+    if (view === 'all') {
+      const v = SLICE_VIEW[label];
+      if (v) setView(v);
+    } else setSelSlice((s) => (s === label ? null : label));
+  };
+  // drop the spotlight whenever the lens changes
+  useEffect(() => setSelSlice(null), [view]);
 
   const hour = new Date().getHours();
+  const userName = settings.name?.trim();
   const greeting =
-    hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+    `${hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'}${userName ? `, ${userName}` : ''}`;
   const toggle = (v: View) => setView((prev) => (prev === v ? 'all' : v));
 
   // 6-month trend — stacked: savings (top) + EMIs + spent (bottom)
@@ -564,6 +648,31 @@ export default function Dashboard({
     [expenses, dailyMonth, dimD]
   );
   const dailyMax = Math.max(...daily, 1);
+  const benchShare = incomeForMonth(dailyMonth, incomes) / dimD;
+  const benchHint = benchShare > 0 && daily.some((v) => v > benchShare);
+
+  // net position — banked balance at every month-end since first data
+  const netMonths = useMemo(() => {
+    const ks: string[] = [];
+    for (let k = firstKey; k <= month; k = shiftMonth(k, 1)) ks.push(k);
+    return ks;
+  }, [firstKey, month]);
+  const netPts = useMemo(
+    () =>
+      netMonths.map((k) =>
+        bankedSavings(expenses, incomes, emis, lents, k)
+      ),
+    [netMonths, expenses, incomes, emis, lents]
+  );
+  const netDelta = netPts[netPts.length - 1] - netPts[netPts.length - 2];
+  // pace = average month-over-month change → naive 12-mo projection
+  const netSlope =
+    netPts.reduce(
+      (a, v, i) => (i > 0 ? a + (v - netPts[i - 1]) : a),
+      0
+    ) / Math.max(netPts.length - 1, 1);
+  const netProj = netPts[netPts.length - 1] + netSlope * 12;
+  const projKey = shiftMonth(month, 12);
 
   const SERIES = [
     { label: 'Expenses', color: '#0d9488' },
@@ -801,121 +910,6 @@ export default function Dashboard({
         </div>
       )}
 
-      <div className="stats">
-        {statBtn(
-          'income',
-          `${monthShort(month)} Income`,
-          <>
-            {moneyIn > 0
-              ? fmtMoney(moneyIn, c)
-              : '—'}
-            {monthInc.length > 0 && (
-              <small className="stat-sub">
-                <span className="stat-line">
-                  · {monthInc.length} entr
-                  {monthInc.length === 1 ? 'y' : 'ies'}
-                </span>
-              </small>
-            )}
-            {borrIn > 0 && (
-              <small
-                className="stat-sub stat-link"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onOpenLedger('borrow');
-                }}
-              >
-                <span className="stat-line">
-                  · +{fmtCompact(borrIn, c)} borrowed ›
-                </span>
-              </small>
-            )}
-            {lentIn > 0 && (
-              <small
-                className="stat-sub stat-link"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onOpenLedger('lent');
-                }}
-              >
-                <span className="stat-line">
-                  · +{fmtCompact(lentIn, c)} lent back ›
-                </span>
-              </small>
-            )}
-          </>
-        )}
-        {statBtn(
-          'spent',
-          `${monthShort(month)} Expenses`,
-          <>
-            {fmtMoney(moneyOut, c)}
-            {lentOut > 0 && (
-              <small
-                className="stat-sub stat-link"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onOpenLedger('lent');
-                }}
-              >
-                <span className="stat-line">
-                  · +{fmtCompact(lentOut, c)} lent out ›
-                </span>
-              </small>
-            )}
-            {borrOut > 0 && (
-              <small
-                className="stat-sub stat-link"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onOpenLedger('borrow');
-                }}
-              >
-                <span className="stat-line">
-                  · +{fmtCompact(borrOut, c)} borrow repaid ›
-                </span>
-              </small>
-            )}
-          </>
-        )}
-        {statBtn(
-          'emis',
-          `${monthShort(month)} EMI Paid`,
-          <>
-            {fmtMoney(emiDue, c)}
-            {emiTotal - emiDue > 0 && (
-              <small className="stat-sub">
-                <span className="stat-line">
-                  · +{fmtCompact(emiTotal - emiDue, c)} pending
-                </span>
-                <span className="stat-line">
-                  · {fmtCompact(emiTotal, c)}/mo
-                </span>
-              </small>
-            )}
-          </>
-        )}
-        {statBtn(
-          'savings',
-          `${monthShort(month)} Balance`,
-          <span
-            style={{
-              color: freeMonth < 0 ? 'var(--danger)' : 'var(--good)',
-            }}
-          >
-            {moneyIn ? fmtMoney(freeMonth, c) : '—'}
-            <small className="stat-sub">
-              {savingsSubs.map((s, i) => (
-                <span key={i} className="stat-line">
-                  · {s}
-                </span>
-              ))}
-            </small>
-          </span>,
-          monthGoalMet ? ' goal-met' : ''
-        )}
-      </div>
-
       {moneyIn > 0 &&
         (() => {
           const daysLeft =
@@ -946,24 +940,170 @@ export default function Dashboard({
                 {freeMonth > 0
                   ? `${daysLeft}d left in ${monthShort(month)} · ${fmtCompact(Math.max(freeEst, 0), c)} all-time`
                   : `over budget by ${fmtMoney(-freeMonth, c)} · ${daysLeft}d left`}
-                {streak >= 3 && ` · 🔥 ${streak}d under budget`}
+                {streak.over > 0
+                  ? ` · 🔥 ${streak.over}d over budget`
+                  : streak.n >= 3
+                    ? ` · ✨ ${streak.n}d under budget`
+                    : ''}
               </span>
             </div>
           );
         })()}
 
+      <div className="stats">
+        {statBtn(
+          'income',
+          `${monthShort(month)} Income`,
+          <>
+            {moneyIn > 0
+              ? fmtMoney(moneyIn, c)
+              : '—'}
+            {view === 'income' && (
+              <>
+                {monthInc.length > 0 && (
+                  <small className="stat-sub">
+                    <span className="stat-line">
+                      · {monthInc.length} entr
+                      {monthInc.length === 1 ? 'y' : 'ies'}
+                    </span>
+                  </small>
+                )}
+                {borrIn > 0 && (
+                  <small
+                    className="stat-sub stat-link"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenLedger('borrow');
+                    }}
+                  >
+                    <span className="stat-line">
+                      · +{fmtCompact(borrIn, c)} borrowed ›
+                    </span>
+                  </small>
+                )}
+                {lentIn > 0 && (
+                  <small
+                    className="stat-sub stat-link"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenLedger('lent');
+                    }}
+                  >
+                    <span className="stat-line">
+                      · +{fmtCompact(lentIn, c)} lent back ›
+                    </span>
+                  </small>
+                )}
+              </>
+            )}
+          </>
+        )}
+        {statBtn(
+          'spent',
+          `${monthShort(month)} Expenses`,
+          <>
+            {fmtMoney(moneyOut, c)}
+            {view === 'spent' && (
+              <>
+                {lentOut > 0 && (
+                  <small
+                    className="stat-sub stat-link"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenLedger('lent');
+                    }}
+                  >
+                    <span className="stat-line">
+                      · +{fmtCompact(lentOut, c)} lent out ›
+                    </span>
+                  </small>
+                )}
+                {borrOut > 0 && (
+                  <small
+                    className="stat-sub stat-link"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenLedger('borrow');
+                    }}
+                  >
+                    <span className="stat-line">
+                      · +{fmtCompact(borrOut, c)} borrow repaid ›
+                    </span>
+                  </small>
+                )}
+              </>
+            )}
+          </>
+        )}
+        {statBtn(
+          'emis',
+          `${monthShort(month)} EMI Paid`,
+          <>
+            {fmtMoney(emiDue, c)}
+            {view === 'emis' && emiTotal - emiDue > 0 && (
+              <small className="stat-sub">
+                <span className="stat-line">
+                  · +{fmtCompact(emiTotal - emiDue, c)} pending
+                </span>
+                <span className="stat-line">
+                  · {fmtCompact(emiTotal, c)}/mo
+                </span>
+              </small>
+            )}
+          </>
+        )}
+        {statBtn(
+          'savings',
+          `${monthShort(month)} Balance`,
+          <span
+            style={{
+              color: freeMonth < 0 ? 'var(--danger)' : 'var(--good)',
+            }}
+          >
+            {moneyIn ? fmtMoney(freeMonth, c) : '—'}
+            {view === 'savings' && (
+              <small className="stat-sub">
+                {savingsSubs.map((s, i) => (
+                  <span key={i} className="stat-line">
+                    · {s}
+                  </span>
+                ))}
+              </small>
+            )}
+          </span>,
+          monthGoalMet ? ' goal-met' : ''
+        )}
+      </div>
+
       <div className="card">
         <div className="chart-head">
           <h3>
             {view === 'all'
-              ? monthLabel(month)
-              : VIEW_META[view].title}
+              ? monthLabel(donutMonth)
+              : `${VIEW_META[view].title} · ${monthShort(donutMonth)}`}
           </h3>
-          {view !== 'all' && (
-            <button className="btn mini" onClick={() => setView('all')}>
-              ‹ Overview
-            </button>
-          )}
+          <div className="chart-head-btns">
+            {(selMonth !== null || selSlice !== null) && (
+              <button
+                className="btn mini"
+                title="Back to the current month"
+                onClick={() => {
+                  setSelMonth(null);
+                  setSelSlice(null);
+                }}
+              >
+                ‹ {monthShort(month)}
+              </button>
+            )}
+            {view !== 'all' && (
+              <button
+                className="btn mini"
+                onClick={() => setView('all')}
+              >
+                ‹ Overview
+              </button>
+            )}
+          </div>
         </div>
         {current.slices.length === 0 ? (
           <p className="muted">
@@ -977,16 +1117,173 @@ export default function Dashboard({
               data={current.slices}
               centerLabel={current.center}
               formatValue={(v) => fmtMoney(v, c)}
+              selected={selSlice}
+              onSliceClick={pickSlice}
             />
             <ul className="legend">
               {current.slices.map((sl) => (
-                <li key={sl.label}>
+                <li
+                  key={sl.label}
+                  className={selSlice === sl.label ? 'sel' : undefined}
+                  title={
+                    view === 'all'
+                      ? `Show ${sl.label} in the trend`
+                      : `Spotlight ${sl.label} in the trend`
+                  }
+                  onClick={() => pickSlice(sl.label)}
+                >
                   <span className="dot" style={{ background: sl.color }} />
                   <span className="legend-label">{sl.label}</span>
                   <span className="legend-amt">{fmtMoney(sl.value, c)}</span>
                 </li>
               ))}
             </ul>
+          </div>
+        )}
+      </div>
+
+      <div className="card">
+        <div className="chart-head">
+          <h3>Needs attention</h3>
+          {!remOpen && (
+            <button
+              className="btn mini"
+              title="Add reminder"
+              onClick={() => setRemOpen(true)}
+            >
+              + Reminder
+            </button>
+          )}
+        </div>
+        {dueSoon.length === 0 &&
+          reminders.length === 0 &&
+          pacing.length === 0 && (
+            <p className="muted">Nothing pending — all clear.</p>
+          )}
+        {dueSoon.map((it, i) => (
+          <div
+            className="row row-link"
+            key={`${it.label}-${i}`}
+            onClick={() => onOpenDue(it.go)}
+          >
+            <div className="row-main">
+              <span className="row-note">
+                {it.label}{' '}
+                <small className={it.late ? 'due-late' : 'muted'}>
+                  · {it.when}
+                </small>
+              </span>
+            </div>
+            {it.snooze && (
+              <button
+                className="btn mini"
+                title="Remind at the next follow-up cycle"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  updateLent(it.snooze!.id, {
+                    snoozeCycle: it.snooze!.cycle,
+                  });
+                }}
+              >
+                🕕 Later
+              </button>
+            )}
+            <span className="amt amt-go">
+              {fmtCompact(it.amt, c)} ›
+            </span>
+          </div>
+        ))}
+        {pacing.map((p) => (
+          <div
+            className="row row-link"
+            key={`pace-${p.cat}`}
+            title="Open expenses"
+            onClick={() => onOpenDue({ tab: 'expenses' })}
+          >
+            <div className="row-main">
+              <span className="row-note">
+                {p.cat}{' '}
+                <small className={p.over ? 'due-late' : 'muted'}>
+                  {p.over
+                    ? `· over by ${fmtCompact(p.spent - p.limit, c)}`
+                    : `· ${Math.round(p.pct)}% of budget used`}
+                </small>
+              </span>
+            </div>
+            <span className="amt amt-go">
+              {fmtCompact(p.spent, c)}/{fmtCompact(p.limit, c)} ›
+            </span>
+          </div>
+        ))}
+        {[...reminders]
+          .sort((a, b) => a.date.localeCompare(b.date))
+          .map((r) => {
+            const d = daysUntil(r.date);
+            const when =
+              d === 0
+                ? 'today'
+                : d === 1
+                  ? 'tomorrow'
+                  : d > 1
+                    ? `in ${d}d`
+                    : `${-d}d ago`;
+            return (
+              <div className="row" key={r.id}>
+                <div className="row-main">
+                  <span className="row-note">
+                    {r.note}{' '}
+                    <small className={d < 0 ? 'due-late' : 'muted'}>
+                      · {when}
+                    </small>
+                  </span>
+                </div>
+                <button
+                  className="btn icon"
+                  aria-label="Dismiss reminder"
+                  onClick={() => deleteReminder(r.id)}
+                >
+                  ×
+                </button>
+              </div>
+            );
+          })}
+        {remOpen && (
+          <div className="rem-bar">
+            <input
+              type="date"
+              aria-label="Reminder date"
+              value={remDate}
+              onChange={(e) => setRemDate(e.target.value)}
+            />
+            <input
+              type="text"
+              placeholder="Remind me to…"
+              value={remNote}
+              onChange={(e) => setRemNote(e.target.value)}
+              autoFocus
+            />
+            <button
+              className="btn mini"
+              disabled={!remNote.trim()}
+              onClick={() => {
+                addReminder({
+                  date: remDate || todayISO(),
+                  note: remNote.trim(),
+                });
+                setRemNote('');
+                setRemOpen(false);
+              }}
+            >
+              + Add
+            </button>
+            <button
+              type="button"
+              className="btn icon"
+              aria-label="Close reminder form"
+              onClick={() => setRemOpen(false)}
+            >
+              ×
+            </button>
           </div>
         )}
       </div>
@@ -1023,7 +1320,14 @@ export default function Dashboard({
               const colMax = view === 'all' ? tMax : dMax;
               const topIdx = colSegs.findIndex((s) => s.value > 0);
               return (
-                <div className="trend-col" key={t.k}>
+                <div
+                  className={`trend-col${t.k === selMonth ? ' sel' : ''}`}
+                  key={t.k}
+                  title={`${monthLabel(t.k)} — tap to show in the donut`}
+                  onClick={() =>
+                    setSelMonth((mk) => (mk === t.k ? null : t.k))
+                  }
+                >
                   <span className="trend-amt">
                     {colTotal > 0 ? fmtCompact(colTotal, c) : ''}
                   </span>
@@ -1036,6 +1340,19 @@ export default function Dashboard({
                               key={s.label}
                               className="trend-seg"
                               title={`${s.label}: ${fmtCompact(s.value, c)}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (
+                                  selSlice === s.label &&
+                                  selMonth === t.k
+                                ) {
+                                  setSelMonth(null);
+                                  setSelSlice(null);
+                                } else {
+                                  setSelMonth(t.k);
+                                  pickSlice(s.label);
+                                }
+                              }}
                               style={{
                                 height: `${(s.value / colMax) * 100}%`,
                                 background:
@@ -1044,6 +1361,10 @@ export default function Dashboard({
                                     : s.color,
                                 borderRadius:
                                   i === topIdx ? '6px 6px 0 0' : undefined,
+                                opacity:
+                                  selSlice && s.label !== selSlice
+                                    ? 0.3
+                                    : 1,
                               }}
                             >
                               {(s.value / colMax) * 100 >= 9 && (
@@ -1122,21 +1443,33 @@ export default function Dashboard({
                       {fmtCompact(peak.v, c)}
                     </text>
                   )}
-                  {pts.map((p) => (
-                    <circle
-                      key={p.d}
-                      cx={p.x}
-                      cy={p.y}
-                      r="2.4"
-                      style={{
-                        fill: p.d > todayD ? 'var(--track)' : 'var(--card)',
-                      }}
-                      stroke="#0d9488"
-                      strokeWidth="1.5"
-                    >
-                      <title>{`${monthShort(dailyMonth)} ${p.d}: ${fmtMoney(p.v, c)}`}</title>
-                    </circle>
-                  ))}
+                  {pts.map((p) => {
+                    const over = benchD > 0 && p.v > benchD;
+                    const iso = `${dailyMonth}-${String(p.d).padStart(2, '0')}`;
+                    return (
+                      <circle
+                        key={p.d}
+                        cx={p.x}
+                        cy={p.y}
+                        r="2.4"
+                        style={{
+                          fill: over
+                            ? '#dc2626'
+                            : p.d > todayD
+                              ? 'var(--track)'
+                              : 'var(--card)',
+                          cursor: 'pointer',
+                        }}
+                        stroke={over ? '#dc2626' : '#0d9488'}
+                        strokeWidth="1.5"
+                        onClick={() =>
+                          onOpenDue({ tab: 'expenses', date: iso })
+                        }
+                      >
+                        <title>{`${monthShort(dailyMonth)} ${p.d}: ${fmtMoney(p.v, c)}${over ? ' — over budget' : ''}`}</title>
+                      </circle>
+                    );
+                  })}
                 </svg>
               );
             })()}
@@ -1149,6 +1482,12 @@ export default function Dashboard({
                 </span>
               ))}
             </div>
+            {benchHint && (
+              <p className="muted small daily-hint">
+                🔴 day spent over the daily share — tap a dot for the
+                amount
+              </p>
+            )}
             <div className="daily-months">
               {trend.map((t) => (
                 <button
@@ -1156,7 +1495,10 @@ export default function Dashboard({
                   className={
                     dailyMonth === t.k ? 'ct-btn active' : 'ct-btn'
                   }
-                  onClick={() => setDailyMonth(t.k)}
+                  onClick={() => {
+                    setDailyMonth(t.k);
+                    setSelMonth(t.k);
+                  }}
                 >
                   {monthShort(t.k)}
                 </button>
@@ -1167,7 +1509,14 @@ export default function Dashboard({
           <div className="trend-line-wrap">
             <svg viewBox="0 0 300 112" className="linechart">
               {linePts.map((pts, si) => (
-                <g key={chartSeries[si].label}>
+                <g
+                  key={chartSeries[si].label}
+                  opacity={
+                    selSlice && chartSeries[si].label !== selSlice
+                      ? 0.25
+                      : 1
+                  }
+                >
                   <polyline
                     fill="none"
                     stroke={chartSeries[si].color}
@@ -1190,10 +1539,18 @@ export default function Dashboard({
                       <circle
                         cx={p.x}
                         cy={p.y}
-                        r="3.5"
-                        style={{ fill: 'var(--card)' }}
+                        r={trend[i].k === selMonth ? 5 : 3.5}
+                        style={{
+                          fill: 'var(--card)',
+                          cursor: 'pointer',
+                        }}
                         stroke={chartSeries[si].color}
                         strokeWidth="2"
+                        onClick={() =>
+                          setSelMonth((mk) =>
+                            mk === trend[i].k ? null : trend[i].k
+                          )
+                        }
                       >
                         <title>
                           {`${chartSeries[si].label} ${monthShort(trend[i].k)}: ${fmtCompact(p.v, c)}`}
@@ -1206,7 +1563,13 @@ export default function Dashboard({
             </svg>
             <div className="line-labels">
               {trend.map((t) => (
-                <span key={t.k} className="trend-label">
+                <span
+                  key={t.k}
+                  className={`trend-label${t.k === selMonth ? ' sel' : ''}`}
+                  onClick={() =>
+                    setSelMonth((mk) => (mk === t.k ? null : t.k))
+                  }
+                >
                   {monthShort(t.k)}
                 </span>
               ))}
@@ -1216,7 +1579,12 @@ export default function Dashboard({
         {chartType !== 'daily' && (
           <div className="trend-legend">
             {(view === 'all' ? chartSeries : drill).map((l) => (
-              <span key={l.label}>
+              <span
+                key={l.label}
+                className={selSlice === l.label ? 'sel' : undefined}
+                title="Tap to spotlight in the charts"
+                onClick={() => pickSlice(l.label)}
+              >
                 <span className="dot" style={{ background: l.color }} />
                 {l.label}
               </span>
@@ -1226,102 +1594,115 @@ export default function Dashboard({
       </div>
 
       <div className="card">
-        <h3>Needs attention</h3>
-        {dueSoon.length === 0 && reminders.length === 0 && (
-          <p className="muted">Nothing pending — all clear.</p>
-        )}
-        {dueSoon.map((it, i) => (
-          <div
-            className="row row-link"
-            key={`${it.label}-${i}`}
-            onClick={() => onOpenDue(it.go)}
+        <div className="chart-head">
+          <h3>Net position</h3>
+          <span
+            className={`badge ${netDelta < 0 ? 'badge-warn' : ''}`}
+            title="Change vs last month"
           >
-            <div className="row-main">
-              <span className="row-note">
-                {it.label}{' '}
-                <small className={it.late ? 'due-late' : 'muted'}>
-                  · {it.when}
-                </small>
-              </span>
-            </div>
-            {it.snooze && (
-              <button
-                className="btn mini"
-                title="Remind at the next follow-up cycle"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  updateLent(it.snooze!.id, {
-                    snoozeCycle: it.snooze!.cycle,
-                  });
-                }}
-              >
-                🕕 Later
-              </button>
-            )}
-            <span className="amt amt-go">
-              {fmtCompact(it.amt, c)} ›
-            </span>
-          </div>
-        ))}
-        {[...reminders]
-          .sort((a, b) => a.date.localeCompare(b.date))
-          .map((r) => {
-            const d = daysUntil(r.date);
-            const when =
-              d === 0
-                ? 'today'
-                : d === 1
-                  ? 'tomorrow'
-                  : d > 1
-                    ? `in ${d}d`
-                    : `${-d}d ago`;
-            return (
-              <div className="row" key={r.id}>
-                <div className="row-main">
-                  <span className="row-note">
-                    {r.note}{' '}
-                    <small className={d < 0 ? 'due-late' : 'muted'}>
-                      · {when}
-                    </small>
-                  </span>
-                </div>
-                <button
-                  className="btn icon"
-                  aria-label="Dismiss reminder"
-                  onClick={() => deleteReminder(r.id)}
-                >
-                  ×
-                </button>
-              </div>
-            );
-          })}
-        <div className="rem-bar">
-          <input
-            type="date"
-            aria-label="Reminder date"
-            value={remDate}
-            onChange={(e) => setRemDate(e.target.value)}
-          />
-          <input
-            type="text"
-            placeholder="Remind me to…"
-            value={remNote}
-            onChange={(e) => setRemNote(e.target.value)}
-          />
-          <button
-            className="btn mini"
-            disabled={!remNote.trim()}
-            onClick={() => {
-              addReminder({
-                date: remDate || todayISO(),
-                note: remNote.trim(),
-              });
-              setRemNote('');
-            }}
-          >
-            + Add
-          </button>
+            {netDelta >= 0 ? '▲' : '▼'}{' '}
+            {fmtCompact(Math.abs(netDelta), c)} MoM
+          </span>
         </div>
+        {(() => {
+          const max = Math.max(...netPts, 0);
+          const min = Math.min(...netPts, 0);
+          const span = Math.max(max - min, 1);
+          const step = 272 / Math.max(netPts.length - 1, 1);
+          const pts = netPts.map((v, i) => ({
+            x: 14 + i * step,
+            y: 54 - ((v - min) / span) * 46,
+            v,
+            k: netMonths[i],
+          }));
+          const last = pts[pts.length - 1];
+          return (
+            <div className="networth">
+              <svg viewBox="0 0 300 62" className="linechart">
+                {min < 0 && (
+                  <line
+                    x1="14"
+                    x2="286"
+                    y1={54 - ((0 - min) / span) * 46}
+                    y2={54 - ((0 - min) / span) * 46}
+                    stroke="#dc2626"
+                    strokeWidth="1"
+                    strokeDasharray="4 3"
+                    opacity="0.5"
+                  />
+                )}
+                <polyline
+                  fill="none"
+                  stroke="#0d9488"
+                  strokeWidth="2.5"
+                  strokeLinejoin="round"
+                  points={pts.map((p) => `${p.x},${p.y}`).join(' ')}
+                />
+                {pts.map((p) => (
+                  <circle
+                    key={p.k}
+                    cx={p.x}
+                    cy={p.y}
+                    r={p.k === selMonth ? 5 : p === last ? 4 : 2.6}
+                    style={{ fill: 'var(--card)', cursor: 'pointer' }}
+                    stroke={p.v < 0 ? '#dc2626' : '#0d9488'}
+                    strokeWidth="2"
+                    onClick={() =>
+                      setSelMonth((mk) => (mk === p.k ? null : p.k))
+                    }
+                  >
+                    <title>{`${monthShort(p.k)}: ${fmtMoney(p.v, c)} — tap to show in the donut`}</title>
+                  </circle>
+                ))}
+                {pts.map(
+                  (p) =>
+                    p.v !== 0 && (
+                      <text
+                        key={`v-${p.k}`}
+                        x={p === last ? p.x - 2 : p.x}
+                        y={Math.max(p.y - 7, 9)}
+                        textAnchor={p === last ? 'end' : 'middle'}
+                        className="line-val"
+                      >
+                        {fmtCompact(p.v, c)}
+                      </text>
+                    )
+                )}
+              </svg>
+              <div className="line-labels">
+                {pts.map((p, i) => {
+                  // sparse labels once the range outgrows the row
+                  const stepL = Math.ceil(pts.length / 6);
+                  const show = i % stepL === 0 || i === pts.length - 1;
+                  return (
+                    <span
+                      key={p.k}
+                      className={`trend-label${p.k === selMonth ? ' sel' : ''}`}
+                      onClick={() =>
+                        setSelMonth((mk) => (mk === p.k ? null : p.k))
+                      }
+                    >
+                      {show ? monthShort(p.k) : ''}
+                    </span>
+                  );
+                })}
+              </div>
+              <div className="networth-foot">
+                <span className="stat-value">
+                  {fmtMoney(netPts[netPts.length - 1], c)}
+                </span>
+                <span className="muted small">
+                  banked so far — all-time
+                  {netSlope > 0
+                    ? ` · ▲ ${fmtCompact(netSlope, c)}/mo pace → ${fmtCompact(netProj, c)} by ${monthShort(projKey)} '${projKey.slice(2, 4)}`
+                    : netSlope < 0
+                      ? ` · ▼ ${fmtCompact(-netSlope, c)}/mo pace → ${fmtCompact(netProj, c)} by ${monthShort(projKey)} '${projKey.slice(2, 4)}`
+                      : ''}
+                </span>
+              </div>
+            </div>
+          );
+        })()}
       </div>
 
       <div className="card">

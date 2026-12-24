@@ -413,6 +413,33 @@ export function buildSuggestions(
       });
   }
 
+  // weekly digest — Sundays: this week's spend vs last week's
+  if (new Date().getDay() === 0) {
+    const now = Date.now();
+    const sumBetween = (from: number, to: number) =>
+      expenses
+        .filter((e) => {
+          const t = Date.parse(`${e.date}T00:00:00`);
+          return t >= from && t < to;
+        })
+        .reduce((a, e) => a + e.amount, 0);
+    const thisWeek = sumBetween(now - 6 * 86_400_000, now + 86_400_000);
+    const lastWeek = sumBetween(now - 13 * 86_400_000, now - 6 * 86_400_000);
+    if (thisWeek > 0 || lastWeek > 0) {
+      const delta = thisWeek - lastWeek;
+      const pct =
+        lastWeek > 0 ? Math.round((delta / lastWeek) * 100) : 0;
+      s.push({
+        level: delta > 0 ? 'warn' : 'good',
+        tab: 'expenses',
+        text:
+          delta > 0
+            ? `Week so far ${fmtMoney(thisWeek, c)} — up ${pct}% on last week's ${fmtMoney(lastWeek, c)}.`
+            : `Week so far ${fmtMoney(thisWeek, c)} — ${lastWeek > 0 ? `${-pct}% below` : 'vs'} last week's ${fmtMoney(lastWeek, c)}.`,
+      });
+    }
+  }
+
   const order = { danger: 0, warn: 1, info: 2, good: 3 };
   return s.sort((a, b) => order[a.level] - order[b.level]);
 }

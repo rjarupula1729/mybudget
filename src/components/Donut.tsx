@@ -9,11 +9,15 @@ export function Donut({
   size = 170,
   centerLabel,
   formatValue,
+  selected,
+  onSliceClick,
 }: {
   data: Slice[];
   size?: number;
   centerLabel?: string;
   formatValue?: (v: number) => string;
+  selected?: string | null;
+  onSliceClick?: (label: string) => void;
 }) {
   const total = data.reduce((a, d) => a + d.value, 0);
   const cxy = size / 2;
@@ -48,7 +52,20 @@ export function Donut({
           const lx = cxy + r * Math.cos(ang);
           const ly = cxy + r * Math.sin(ang);
           const el = (
-            <g key={d.label}>
+            <g
+              key={d.label}
+              onClick={
+                onSliceClick
+                  ? () => onSliceClick(d.label)
+                  : undefined
+              }
+              style={{
+                cursor: onSliceClick ? 'pointer' : undefined,
+                opacity:
+                  selected && d.label !== selected ? 0.3 : 1,
+                transition: 'opacity 0.2s',
+              }}
+            >
               <circle
                 cx={cxy}
                 cy={cxy}

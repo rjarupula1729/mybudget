@@ -13,6 +13,7 @@ export interface Expense {
   category: string;
   note: string;
   mood?: 'regret' | 'worth'; // self-tag — regret shows up in the month report
+  proof?: string; // data URL — receipt/bill photo, downscaled
 }
 
 export interface Emi {
@@ -81,6 +82,7 @@ export interface Lent {
 }
 
 export interface Settings {
+  name?: string; // display name for the greeting — empty = 'Guest'
   currency: string; // symbol shown before amounts, e.g. ₹ $
   savingsTargetPct: number; // e.g. 20
   budgets: Record<string, number>; // per-category monthly limits

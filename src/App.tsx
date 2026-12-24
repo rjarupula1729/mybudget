@@ -3,13 +3,20 @@ import {
   useMemo,
   useRef,
   useState,
+  type FormEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 import { useBudget } from './store';
 import { buildSuggestions } from './suggestions';
 import { scheduleReminders } from './notifications';
-import { fmtMoney } from './utils';
+import {
+  CATEGORIES,
+  currentMonthKey,
+  daysSinceISO,
+  fmtMoney,
+  todayISO,
+} from './utils';
 import Dashboard from './components/Dashboard';
 import Emis, { type EmiSect } from './components/Emis';
 import Expenses from './components/Expenses';
@@ -19,6 +26,7 @@ import MonthReview from './components/MonthReview';
 import Yearly from './components/Yearly';
 import Lock, { pinIsSet } from './components/Lock';
 import SettingsPage from './components/SettingsPage';
+import DropSelect from './components/DropSelect';
 
 const TABS = [
   { id: 'dashboard', label: 'Home' },
@@ -35,6 +43,7 @@ interface Alert {
   level: 'danger' | 'warn' | 'info';
   text: string;
   tab: Tab;
+  key: string;
   targetId?: string;
   sect?: EmiSect;
 }
@@ -62,11 +71,34 @@ export default function App() {
     init.shared || init.quick ? 'expenses' : 'dashboard'
   );
   const [bellOpen, setBellOpen] = useState(false);
-  // alerts tapped this session — "saw it", don't repeat until reload
-  const [seenAlerts, setSeenAlerts] = useState<Set<string>>(new Set());
+  // dismissed alerts persist until their next cycle (month / lend cycle)
+  const [seenAlerts, setSeenAlerts] = useState<Set<string>>(() => {
+    try {
+      return new Set(
+        JSON.parse(localStorage.getItem('mb:seen-alerts') || '[]')
+      );
+    } catch {
+      return new Set();
+    }
+  });
+  const markSeen = (key: string) =>
+    setSeenAlerts((s) => {
+      const arr = [...s, key].slice(-400); // keep the newest
+      try {
+        localStorage.setItem('mb:seen-alerts', JSON.stringify(arr));
+      } catch {
+        /* storage full — session memory still works */
+      }
+      return new Set(arr);
+    });
   const [revOpen, setRevOpen] = useState(false);
   const [yearOpen, setYearOpen] = useState(false);
   const [emiSect, setEmiSect] = useState<EmiSect>('emi');
+  const [qaOpen, setQaOpen] = useState(false);
+  const [expFocus, setExpFocus] = useState<{
+    d: string;
+    n: number;
+  } | null>(null);
   const [dueFocus, setDueFocus] = useState<{
     person: string;
     n: number;
@@ -83,6 +115,7 @@ export default function App() {
     trash,
     undoDelete,
     updateLent,
+    addExpense,
   } = useBudget();
 
   // theme: system | light | dark — applied to <html>, follows OS in system mode
@@ -103,8 +136,13 @@ export default function App() {
 
   // back stack: close overlays → home top → scroll top → exit
   const mainRef = useRef<HTMLElement>(null);
-  const canGoBack = bellOpen || revOpen || yearOpen || tab !== 'dashboard';
+  const canGoBack =
+    qaOpen || bellOpen || revOpen || yearOpen || tab !== 'dashboard';
   const goBack = () => {
+    if (qaOpen) {
+      setQaOpen(false);
+      return;
+    }
     if (bellOpen || revOpen || yearOpen) {
       setBellOpen(false);
       setRevOpen(false);
@@ -115,6 +153,13 @@ export default function App() {
       CapacitorApp.exitApp();
       return;
     }
+    // active page can consume the step — open preview, form, person detail
+    if (
+      !window.dispatchEvent(
+        new CustomEvent('mb:page-back', { cancelable: true })
+      )
+    )
+      return;
     const m = mainRef.current;
     if (tab !== 'dashboard') {
       setTab('dashboard');
@@ -217,6 +262,29 @@ export default function App() {
     );
   }, [emis, lents, reminders, expenses, settings.currency]);
 
+  // cycle-scoped dismissal key: lends key on their reminder cycle,
+  // record-linked alerts on month, free text on month + digitless signature
+  // so changing amounts don't resurrect a dismissed alert
+  const curMk = currentMonthKey();
+  const alertKey = (a: Omit<Alert, 'key'>): string => {
+    if (a.targetId?.startsWith('lent-')) {
+      const l = lents.find((x) => `lent-${x.id}` === a.targetId);
+      if (l) {
+        const every = (l.rate ?? 0) > 0 ? 180 : 15;
+        const cyc = Math.floor(daysSinceISO(l.date) / every);
+        return `${a.targetId}-c${cyc}`;
+      }
+    }
+    if (a.targetId) return `${a.targetId}:${curMk}`;
+    const sig = a.text
+      .replace(/[\d,]+/g, '')
+      .replace(/[₹$€£%]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .toLowerCase();
+    return `${a.tab}:${sig}:${curMk}`;
+  };
+
   // bell shows only actionable alerts (warn/danger); tap → source page
   const alerts: Alert[] = useMemo(
     () =>
@@ -227,17 +295,20 @@ export default function App() {
             s.level === 'warn' ||
             s.level === 'good'
         )
-        .map((s) => ({
-          level: s.level,
-          text: s.text,
-          tab: s.tab ?? 'dashboard',
-          targetId: s.targetId,
-          sect: s.sect,
-        }))
+        .map((s) => {
+          const a = {
+            level: s.level,
+            text: s.text,
+            tab: s.tab ?? ('dashboard' as Tab),
+            targetId: s.targetId,
+            sect: s.sect,
+          };
+          return { ...a, key: alertKey(a) };
+        })
         .sort((a, b) => LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level]),
-    [allSugs]
+    [allSugs, lents]
   );
-  const visibleAlerts = alerts.filter((a) => !seenAlerts.has(a.text));
+  const visibleAlerts = alerts.filter((a) => !seenAlerts.has(a.key));
 
   if (locked) return <Lock onUnlock={() => setLocked(false)} />;
 
@@ -357,8 +428,9 @@ export default function App() {
                     setTab(a.tab);
                     if (a.sect) setEmiSect(a.sect);
                     setBellOpen(false);
-                    // tapped = seen: lend pings snooze to next cycle,
-                    // other alerts hide until reload
+                    // tapped = seen until its next cycle; lend pings
+                    // also snooze the record to the next reminder cycle
+                    markSeen(a.key);
                     const l = a.targetId?.startsWith('lent-')
                       ? lents.find(
                           (x) => x.id === a.targetId!.slice(5)
@@ -385,7 +457,6 @@ export default function App() {
                         n: Date.now(),
                       });
                     } else {
-                      setSeenAlerts((s) => new Set(s).add(a.text));
                       setDueFocus(null);
                     }
                     if (a.targetId)
@@ -425,6 +496,9 @@ export default function App() {
               if (n.person)
                 setDueFocus({ person: n.person, n: Date.now() });
               else setDueFocus(null);
+              if (n.date)
+                setExpFocus({ d: n.date, n: Date.now() });
+              else setExpFocus(null);
               if (n.targetId)
                 window.setTimeout(() => {
                   const el = document.getElementById(n.targetId!);
@@ -443,7 +517,11 @@ export default function App() {
         )}
         {tab === 'income' && <Income />}
         {tab === 'expenses' && (
-          <Expenses sharedSms={init.shared} quickAdd={init.quick} />
+          <Expenses
+            sharedSms={init.shared}
+            quickAdd={init.quick}
+            focusDate={expFocus}
+          />
         )}
         {tab === 'emis' && (
           <Emis
@@ -459,6 +537,23 @@ export default function App() {
         {tab === 'goals' && <Goals />}
         {tab === 'settings' && <SettingsPage />}
       </main>
+      {(tab === 'dashboard' || tab === 'emis') && !locked && (
+        <button
+          className="fab-add"
+          aria-label="Quick add expense"
+          title="Add expense"
+          onClick={() => setQaOpen(true)}
+        >
+          +
+        </button>
+      )}
+      {qaOpen && (
+        <QuickAddExpense
+          currency={settings.currency}
+          onAdd={addExpense}
+          onClose={() => setQaOpen(false)}
+        />
+      )}
       <nav className="tabbar">
         {TABS.map((t) => (
           <button
@@ -514,6 +609,102 @@ export default function App() {
           <circle cx="12" cy="12" r="3" fill="currentColor" />
         </svg>
       </button>
+    </div>
+  );
+}
+
+function QuickAddExpense({
+  currency,
+  onAdd,
+  onClose,
+}: {
+  currency: string;
+  onAdd: (e: {
+    date: string;
+    amount: number;
+    category: string;
+    note: string;
+  }) => void;
+  onClose: () => void;
+}) {
+  const [amount, setAmount] = useState('');
+  const [date, setDate] = useState(todayISO());
+  const [category, setCategory] = useState<string>(CATEGORIES[0]);
+  const [note, setNote] = useState('');
+
+  const submit = (ev: FormEvent) => {
+    ev.preventDefault();
+    const amt = parseFloat(amount);
+    if (!(amt > 0)) return;
+    onAdd({ date, amount: amt, category, note: note.trim() });
+    onClose();
+  };
+
+  return (
+    <div className="qa-overlay" onClick={onClose}>
+      <div
+        className="card qa-card"
+        role="dialog"
+        aria-label="Quick add expense"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="chart-head">
+          <h3>Add expense</h3>
+          <button
+            className="btn icon"
+            aria-label="Close"
+            onClick={onClose}
+          >
+            ×
+          </button>
+        </div>
+        <form className="form" onSubmit={submit}>
+          <div className="form-row">
+            <input
+              type="number"
+              inputMode="decimal"
+              min="0"
+              step="1"
+              autoFocus
+              placeholder={`Amount (${currency})`}
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              required
+            />
+            <input
+              type="date"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+              required
+            />
+          </div>
+          <div className="form-row">
+            <DropSelect
+              value={category}
+              onChange={setCategory}
+              options={[...CATEGORIES]}
+              ariaLabel="Expense category"
+            />
+            <input
+              placeholder="Note (optional)"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+            />
+          </div>
+          <div className="btn-row">
+            <button className="btn mini" type="submit">
+              Add expense
+            </button>
+            <button
+              type="button"
+              className="btn mini"
+              onClick={onClose}
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      </div>
     </div>
   );
 }

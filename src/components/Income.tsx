@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { useBudget } from '../store';
 import type { Income as IncomeEntry } from '../types';
 import { MonthNav } from './MonthNav';
+import DropSelect from './DropSelect';
 import {
   INCOME_SOURCES,
   currentMonthKey,
@@ -148,11 +149,12 @@ export default function Income() {
               required
             />
           </div>
-          <select value={source} onChange={(e) => setSource(e.target.value)}>
-            {[...INCOME_SOURCES, ...extraSrcs].map((s) => (
-              <option key={s}>{s}</option>
-            ))}
-          </select>
+          <DropSelect
+            value={source}
+            onChange={setSource}
+            options={[...INCOME_SOURCES, ...extraSrcs]}
+            ariaLabel="Income source"
+          />
           {source === 'Other' && (
             <input
               type="text"

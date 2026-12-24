@@ -6,10 +6,15 @@ import {
 } from 'react';
 import { useBudget } from '../store';
 import type { SavingsGoal } from '../types';
+import DropSelect from './DropSelect';
 import {
+  currentMonthKey,
   fmtMoney,
+  monthKey,
   monthLabel,
+  monthShort,
   monthsUntil,
+  shiftMonth,
   todayISO,
 } from '../utils';
 
@@ -26,6 +31,8 @@ function SavingCard({
   const c = settings.currency;
   const [topUp, setTopUp] = useState('');
   const [topNote, setTopNote] = useState('');
+  const [addOpen, setAddOpen] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const [breaking, setBreaking] = useState(false);
   const [brkAmt, setBrkAmt] = useState('');
   const [brkReason, setBrkReason] = useState('');
@@ -48,6 +55,24 @@ function SavingCard({
     lastBreak && lastBreak.amount > 0 && needPerMonth > 0
       ? Math.ceil(lastBreak.amount / needPerMonth)
       : 0;
+  // completion ETA — last 3 months' average contribution pace
+  const pace3 = (() => {
+    let s = 0;
+    for (let i = 0; i < 3; i++) {
+      const k = shiftMonth(currentMonthKey(), -i);
+      s += history
+        .filter((h) => monthKey(h.date) === k)
+        .reduce((a, h) => a + h.amount, 0);
+    }
+    return s / 3;
+  })();
+  const eta =
+    hasTarget && goal.savedAmount < goal.targetAmount && pace3 > 0
+      ? shiftMonth(
+          currentMonthKey(),
+          Math.ceil((goal.targetAmount - goal.savedAmount) / pace3)
+        )
+      : null;
 
   const breakLock = () => {
     const amt = Math.min(
@@ -98,6 +123,7 @@ function SavingCard({
     });
     setTopUp('');
     setTopNote('');
+    setAddOpen(false);
   };
 
   return (
@@ -105,7 +131,11 @@ function SavingCard({
       className="card"
       id={`goal-${goal.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
     >
-      <div className="emi-head">
+      <div
+        className="emi-head"
+        style={{ cursor: 'pointer' }}
+        onClick={() => setExpanded((e) => !e)}
+      >
         <div>
           <strong>{goal.name}</strong>
           {goal.account && <span className="bank-tag">{goal.account}</span>}
@@ -140,13 +170,16 @@ function SavingCard({
             )}
           </div>
         </div>
-        <div className="emi-right">
+        <div
+          className="emi-right"
+          onClick={(e) => e.stopPropagation()}
+        >
           {hasTarget && (
             <span className="badge">
               {done ? 'Done 🎉' : `${pct}%`}
             </span>
           )}
-          {history.length > 0 && (
+          {expanded && history.length > 0 && (
             <button
               className="btn icon"
               onClick={() =>
@@ -157,7 +190,7 @@ function SavingCard({
               ⇩
             </button>
           )}
-          {!done && goal.deadline && (
+          {expanded && !done && goal.deadline && (
             <button
               className="btn icon"
               title={
@@ -180,46 +213,60 @@ function SavingCard({
               {goal.lockedUntil ? '🔒' : '🔓'}
             </button>
           )}
-          <button
-            className="btn icon"
-            onClick={() => {
-              // locked goal → editing means breaking the lock first
-              if (goal.lockedUntil) {
-                if (
-                  !window.confirm(
-                    `${goal.name} is locked till ${goal.lockedUntil}. ` +
-                      `Editing it breaks the lock — continue?`
+          {expanded && (
+            <>
+              <button
+                className="btn icon"
+                onClick={() => {
+                  // locked goal → editing means breaking the lock first
+                  if (goal.lockedUntil) {
+                    if (
+                      !window.confirm(
+                        `${goal.name} is locked till ${goal.lockedUntil}. ` +
+                          `Editing it breaks the lock — continue?`
+                      )
+                    )
+                      return;
+                    updateGoal(goal.id, {
+                      lockedUntil: undefined,
+                      lockBrokenAt: todayISO(),
+                    });
+                  }
+                  onEdit(goal);
+                }}
+                aria-label="Edit saving"
+              >
+                ✎
+              </button>
+              <button
+                className="btn icon"
+                onClick={() => {
+                  if (
+                    goal.lockedUntil &&
+                    !window.confirm(
+                      `${goal.name} is locked till ${goal.lockedUntil}. ` +
+                        `Deleting it breaks the lock — continue?`
+                    )
                   )
-                )
-                  return;
-                updateGoal(goal.id, {
-                  lockedUntil: undefined,
-                  lockBrokenAt: todayISO(),
-                });
-              }
-              onEdit(goal);
+                    return;
+                  ids.forEach((id) => deleteGoal(id));
+                }}
+                aria-label="Delete saving"
+              >
+                ×
+              </button>
+            </>
+          )}
+          <span
+            className="muted"
+            style={{ fontSize: 10, alignSelf: 'center' }}
+            onClick={(e) => {
+              e.stopPropagation();
+              setExpanded((x) => !x);
             }}
-            aria-label="Edit saving"
           >
-            ✎
-          </button>
-          <button
-            className="btn icon"
-            onClick={() => {
-              if (
-                goal.lockedUntil &&
-                !window.confirm(
-                  `${goal.name} is locked till ${goal.lockedUntil}. ` +
-                    `Deleting it breaks the lock — continue?`
-                )
-              )
-                return;
-              ids.forEach((id) => deleteGoal(id));
-            }}
-            aria-label="Delete saving"
-          >
-            ×
-          </button>
+            {expanded ? '▴' : '▾'}
+          </span>
         </div>
       </div>
       {hasTarget && (
@@ -232,24 +279,48 @@ function SavingCard({
           />
         </div>
       )}
-      {done && (
+      {expanded && done && (
         <div className="muted small">
           🎉 Target reached — start your next goal below to keep it
           rolling.
         </div>
       )}
-      {!done && hasTarget && goal.deadline && monthsUntil(goal.deadline) > 0 && (
+      {expanded &&
+        !done &&
+        hasTarget &&
+        goal.deadline &&
+        monthsUntil(goal.deadline) > 0 && (
+          <div className="muted small">
+            Needs{' '}
+            {fmtMoney(
+              (goal.targetAmount - goal.savedAmount) /
+                monthsUntil(goal.deadline),
+              c
+            )}
+            /month
+            {eta &&
+              ` · on pace → ~${monthShort(eta)}${eta.slice(0, 4) !== currentMonthKey().slice(0, 4) ? ` ${eta.slice(0, 4)}` : ''}`}
+          </div>
+        )}
+      {expanded && !done && hasTarget && !goal.deadline && eta && (
         <div className="muted small">
-          Needs{' '}
-          {fmtMoney(
-            (goal.targetAmount - goal.savedAmount) /
-              monthsUntil(goal.deadline),
-            c
-          )}
-          /month
+          At recent pace → ~
+          {monthShort(eta)}
+          {eta.slice(0, 4) !== currentMonthKey().slice(0, 4)
+            ? ` ${eta.slice(0, 4)}`
+            : ''}
         </div>
       )}
-      {!done && (
+      {expanded && !done && !addOpen && !breaking && (
+        <button
+          className="btn mini"
+          style={{ alignSelf: 'flex-start' }}
+          onClick={() => setAddOpen(true)}
+        >
+          + Add amount
+        </button>
+      )}
+      {expanded && !done && addOpen && (
         <form className="topup" onSubmit={add}>
           <input
             type="number"
@@ -259,6 +330,7 @@ function SavingCard({
             placeholder={`Add amount (${c})`}
             value={topUp}
             onChange={(e) => setTopUp(e.target.value)}
+            autoFocus
           />
           <input
             type="text"
@@ -269,9 +341,17 @@ function SavingCard({
           <button className="btn mini" type="submit">
             Add
           </button>
+          <button
+            type="button"
+            className="btn icon"
+            aria-label="Close"
+            onClick={() => setAddOpen(false)}
+          >
+            ×
+          </button>
         </form>
       )}
-      {breaking && (
+      {expanded && breaking && (
         <div className="topup" style={{ marginTop: 6 }}>
           <input
             type="number"
@@ -439,14 +519,15 @@ export default function Goals() {
             <h3>{editingId ? 'Edit saving' : 'New fund'}</h3>
           </summary>
         <form className="form" onSubmit={submit}>
-          <select value={preset} onChange={(e) => setPreset(e.target.value)}>
-            {GOAL_PRESETS.map((g) => (
-              <option key={g} value={g}>
-                {g}
-              </option>
-            ))}
-            <option value="custom">Custom…</option>
-          </select>
+          <DropSelect
+            value={preset}
+            onChange={setPreset}
+            options={[
+              ...GOAL_PRESETS,
+              { value: 'custom', label: 'Custom…' },
+            ]}
+            ariaLabel="Goal name"
+          />
           {preset === 'custom' && (
             <input
               type="text"

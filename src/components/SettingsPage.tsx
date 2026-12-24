@@ -15,6 +15,7 @@ import {
   pinHash,
   pinIsSet,
 } from './Lock';
+import DropSelect from './DropSelect';
 import {
   CATEGORIES,
   currentMonthKey,
@@ -42,6 +43,7 @@ export default function SettingsPage() {
     resetAll,
   } = useBudget();
   const [msg, setMsg] = useState('');
+  const [nameEdit, setNameEdit] = useState(false);
   const [curOpen, setCurOpen] = useState(false);
   const [lockOpen, setLockOpen] = useState(false);
   const [pending, setPending] = useState<{
@@ -152,6 +154,24 @@ export default function SettingsPage() {
     URL.revokeObjectURL(a.href);
   };
 
+  const shareBackup = async () => {
+    localStorage.setItem('mybudget-last-backup', String(Date.now()));
+    const file = new File(
+      [exportData()],
+      `mybudget-backup-${new Date().toISOString().slice(0, 10)}.json`,
+      { type: 'application/json' }
+    );
+    try {
+      if (navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file], title: 'My Budget backup' });
+        return;
+      }
+    } catch {
+      return; // user cancelled the share sheet
+    }
+    download(); // no file-share support — plain download instead
+  };
+
   const onImport = (ev: ChangeEvent<HTMLInputElement>) => {
     const f = ev.target.files?.[0];
     if (!f) return;
@@ -194,7 +214,34 @@ export default function SettingsPage() {
   return (
     <div className="settings">
       <div className="prof-head">
-        <h2 className="page-title">User Profile</h2>
+        {nameEdit ? (
+          <input
+            className="page-title name-edit"
+            aria-label="Display name — shown in your home greeting"
+            placeholder="Guest"
+            value={settings.name ?? ''}
+            autoFocus
+            onChange={(e) =>
+              setSettings({ ...settings, name: e.target.value })
+            }
+            onBlur={() => setNameEdit(false)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === 'Escape')
+                setNameEdit(false);
+            }}
+          />
+        ) : (
+          <h2
+            className="page-title prof-name"
+            title="Tap to edit your name"
+            onClick={() => setNameEdit(true)}
+          >
+            {settings.name?.trim() || 'Guest'}
+            <span className="name-pen" aria-hidden="true">
+              ✎
+            </span>
+          </h2>
+        )}
         <div className="prof-tools">
           <button
             className="pill"
@@ -410,11 +457,12 @@ export default function SettingsPage() {
         </summary>
         <p className="muted small">Monthly limit per category.</p>
         <form className="budget-form" onSubmit={addBudget}>
-          <select value={bCat} onChange={(e) => setBCat(e.target.value)}>
-            {CATEGORIES.map((cat) => (
-              <option key={cat}>{cat}</option>
-            ))}
-          </select>
+          <DropSelect
+            value={bCat}
+            onChange={setBCat}
+            options={[...CATEGORIES]}
+            ariaLabel="Budget category"
+          />
           <input
             type="number"
             inputMode="decimal"
@@ -539,6 +587,13 @@ export default function SettingsPage() {
           </button>
           <button className="btn secondary" onClick={() => download()}>
             Export backup
+          </button>
+          <button
+            className="btn secondary"
+            title="Send the JSON backup to Drive, WhatsApp, mail…"
+            onClick={shareBackup}
+          >
+            Share backup
           </button>
           <button
             className="btn secondary"

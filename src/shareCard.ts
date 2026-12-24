@@ -183,11 +183,8 @@ async function shareCanvas(
       const file = new File([blob], fileName, { type: 'image/png' });
       if (nav.canShare?.({ files: [file] }) !== false) {
         try {
-          await nav.share!({
-            files: [file],
-            title,
-            text,
-          });
+          // image carries the details — no duplicated text alongside
+          await nav.share!({ files: [file] });
           return;
         } catch (err) {
           if ((err as Error).name === 'AbortError') return; // user cancelled

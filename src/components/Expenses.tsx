@@ -1,26 +1,37 @@
-import { useState, type FormEvent } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
 import { useBudget } from '../store';
 import type { Expense } from '../types';
 import { parseSmsText, type ParsedTxn } from '../sms';
 import { MonthNav } from './MonthNav';
+import DropSelect from './DropSelect';
+import ProofView from './ProofView';
 import {
   CATEGORIES,
   PALETTE,
   currentMonthKey,
   daysInMonth,
   fmtMoney,
-  isoDaysAgo,
   monthKey,
   ordinalNum,
+  readImageFile,
   todayISO,
 } from '../utils';
 
 export default function Expenses({
   sharedSms,
   quickAdd,
+  quickAddKey,
+  focusDate,
 }: {
   sharedSms?: string | null;
   quickAdd?: boolean;
+  quickAddKey?: number;
+  focusDate?: { d: string; n: number } | null;
 }) {
   const {
     expenses,
@@ -58,6 +69,25 @@ export default function Expenses({
   const [splitNames, setSplitNames] = useState('');
   const [smsText, setSmsText] = useState(sharedSms ?? '');
   const [smsOpen, setSmsOpen] = useState(!!sharedSms);
+  const [proofView, setProofView] = useState<string | null>(null);
+  const proofRef = useRef<HTMLInputElement>(null);
+
+  // external triggers — FAB quick-add + dashboard day drilldown
+  useEffect(() => {
+    if (quickAddKey) setAddOpen(true);
+  }, [quickAddKey]);
+  useEffect(() => {
+    if (!focusDate) return;
+    setMonth(monthKey(focusDate.d));
+    setView('month');
+    setSearch('');
+    window.setTimeout(() => {
+      const el = document.getElementById(`day-${focusDate.d}`);
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el?.classList.add('flash');
+      window.setTimeout(() => el?.classList.remove('flash'), 1600);
+    }, 80);
+  }, [focusDate]);
   const [parsed, setParsed] = useState<
     { t: ParsedTxn; include: boolean }[] | null
   >(() => {
@@ -72,7 +102,7 @@ export default function Expenses({
     .filter((e) => monthKey(e.date) === month)
     .sort((a, b) => b.date.localeCompare(a.date));
   const query = search.trim().toLowerCase();
-  const [view, setView] = useState<'month' | '30d' | 'last'>('month');
+  const [view, setView] = useState<'month' | 'last'>('month');
   const [lastN, setLastN] = useState(20);
   const shown = query
     ? expenses
@@ -86,37 +116,9 @@ export default function Expenses({
         .slice(0, 50)
     : view === 'month'
       ? monthExp
-      : view === '30d'
-        ? expenses
-            .filter((e) => e.date >= isoDaysAgo(30))
-            .sort((a, b) => b.date.localeCompare(a.date))
-        : [...expenses]
-            .sort((a, b) => b.date.localeCompare(a.date))
-            .slice(0, lastN);
-  // most-repeated (category, note, amount) combos → one-tap fill chips
-  const freqTop = (() => {
-    const m = new Map<
-      string,
-      { cat: string; note: string; amount: number; n: number }
-    >();
-    for (const e of expenses) {
-      const key = `${e.category}|${e.note}|${e.amount}`;
-      const cur = m.get(key);
-      if (cur) cur.n++;
-      else
-        m.set(key, {
-          cat: e.category,
-          note: e.note,
-          amount: e.amount,
-          n: 1,
-        });
-    }
-    return [...m.values()]
-      .filter((x) => x.n >= 2)
-      .sort((a, b) => b.n - a.n)
-      .slice(0, 6);
-  })();
-
+      : [...expenses]
+          .sort((a, b) => b.date.localeCompare(a.date))
+          .slice(0, lastN);
   const dayGroups: { date: string; items: Expense[]; total: number }[] = [];
   for (const e of shown) {
     const g = dayGroups[dayGroups.length - 1];
@@ -149,6 +151,8 @@ export default function Expenses({
     ? (new Date().getDate() / daysInMonth(month)) * 100
     : 100;
 
+  const editing = expenses.find((x) => x.id === editingId) ?? null;
+
   const resetForm = () => {
     setEditingId(null);
     setAmount('');
@@ -160,6 +164,7 @@ export default function Expenses({
     setSplit(false);
     setSplitNames('');
     setPendingAdd(null);
+    setDupeMsg(null);
     setAddOpen(false);
   };
 
@@ -223,8 +228,7 @@ export default function Expenses({
       resetForm();
     } else {
       const dupe = expenses.find(
-        (e) =>
-          monthKey(e.date) === monthKey(date) && e.category === cat
+        (e) => e.date === date && e.category === cat
       );
       if (dupe) {
         setPendingAdd({ amount: amt, category: cat });
@@ -232,7 +236,9 @@ export default function Expenses({
         setDupeId(dupe.id);
         setSearch('');
         setDupeMsg(
-          `${cat} already added this month — edit it, or tap "Add anyway" to log another.`
+          `${cat} already added ${
+            date === todayISO() ? 'today' : `on ${date}`
+          } — edit it, or tap "Add anyway" to log another.`
         );
         window.setTimeout(() => {
           document
@@ -240,6 +246,10 @@ export default function Expenses({
             ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
         }, 50);
         window.setTimeout(() => setDupeId(null), 2600);
+        window.setTimeout(() => {
+          setDupeMsg(null);
+          setPendingAdd(null);
+        }, 4200);
         return;
       }
       addExpense({ date, amount: amt, category: cat, note: note.trim() });
@@ -328,36 +338,6 @@ export default function Expenses({
         <summary>
           <h3>{editingId ? 'Edit expense' : 'Add expense'}</h3>
         </summary>
-        {!editingId && freqTop.length > 0 && (
-          <div
-            className="chart-toggle"
-            style={{ marginBottom: 8, flexWrap: 'wrap' }}
-          >
-            {freqTop.map((f) => (
-              <button
-                key={`${f.cat}|${f.note}|${f.amount}`}
-                type="button"
-                className="ct-btn"
-                onClick={() => {
-                  setAmount(String(f.amount));
-                  setNote(f.note);
-                  setCategory(
-                    (CATEGORIES as readonly string[]).includes(f.cat)
-                      ? (f.cat as (typeof CATEGORIES)[number])
-                      : 'Other'
-                  );
-                  setCustomCat(
-                    (CATEGORIES as readonly string[]).includes(f.cat)
-                      ? ''
-                      : f.cat
-                  );
-                }}
-              >
-                {f.note || f.cat} {fmtMoney(f.amount, c)}
-              </button>
-            ))}
-          </div>
-        )}
         <form className="form" onSubmit={submit}>
           <div className="form-row">
             <input
@@ -379,14 +359,12 @@ export default function Expenses({
             />
           </div>
           <div className="form-row">
-            <select
+            <DropSelect
               value={category}
-              onChange={(e) => setCategory(e.target.value)}
-            >
-              {[...CATEGORIES, ...extraCats].map((cat) => (
-                <option key={cat}>{cat}</option>
-              ))}
-            </select>
+              onChange={setCategory}
+              options={[...CATEGORIES, ...extraCats]}
+              ariaLabel="Expense category"
+            />
             <input
               type="text"
               placeholder="Note (optional)"
@@ -451,6 +429,36 @@ export default function Expenses({
             >
               Cancel
             </button>
+            {editingId && (
+              <button
+                type="button"
+                className="btn mini"
+                title={
+                  editing?.proof
+                    ? 'View receipt'
+                    : 'Attach receipt photo'
+                }
+                onClick={() => {
+                  if (editing?.proof) setProofView(editing.proof);
+                  else proofRef.current?.click();
+                }}
+              >
+                📎 {editing?.proof ? 'Receipt' : 'Add receipt'}
+              </button>
+            )}
+            {editingId && (
+              <button
+                type="button"
+                className="btn mini"
+                style={{ color: 'var(--danger)' }}
+                onClick={() => {
+                  deleteExpense(editingId);
+                  resetForm();
+                }}
+              >
+                Delete
+              </button>
+            )}
           </div>
         </form>
       </details>
@@ -611,30 +619,17 @@ export default function Expenses({
               >
                 Month
               </button>
-              <button
-                className={`ct-btn ${view === '30d' ? 'active' : ''}`}
-                onClick={() => setView('30d')}
-              >
-                30 days
-              </button>
-              <select
-                className={`ct-select ${view === 'last' ? 'active' : ''}`}
-                value={view === 'last' ? String(lastN) : 'pick'}
-                onChange={(e) => {
-                  setLastN(Number(e.target.value));
+              <DropSelect
+                className={`ds-mini ${view === 'last' ? 'active' : ''}`}
+                value={String(lastN)}
+                display={view === 'last' ? String(lastN) : 'Last'}
+                onChange={(v) => {
+                  setLastN(Number(v));
                   setView('last');
                 }}
-                aria-label="Show last N transactions"
-              >
-                <option value="pick" disabled hidden>
-                  Last
-                </option>
-                {[10, 20, 50, 100].map((n) => (
-                  <option key={n} value={n}>
-                    {n}
-                  </option>
-                ))}
-              </select>
+                options={[10, 20, 50, 100].map(String)}
+                ariaLabel="Show last N transactions"
+              />
             </div>
           )}
         </div>
@@ -656,7 +651,7 @@ export default function Expenses({
         ) : (
           dayGroups.map((g) => (
             <div key={g.date}>
-              <div className="day-head">
+              <div className="day-head" id={`day-${g.date}`}>
                 <span>{g.date}</span>
                 <span className="muted">{fmtMoney(g.total, c)}</span>
               </div>
@@ -668,7 +663,10 @@ export default function Expenses({
                 >
                   <div className="row-main">
                     <span className="chip">{e.category}</span>
-                    <span className="row-note">{e.note || '—'}</span>
+                    <span className="row-note">
+                      {e.note || '—'}
+                      {e.proof && ' 📎'}
+                    </span>
                   </div>
                   <span className="amt">{fmtMoney(e.amount, c)}</span>
                   <button
@@ -705,13 +703,6 @@ export default function Expenses({
                     aria-label="Edit expense"
                   >
                     ✎
-                  </button>
-                  <button
-                    className="btn icon"
-                    onClick={() => deleteExpense(e.id)}
-                    aria-label="Delete expense"
-                  >
-                    ×
                   </button>
                 </div>
               ))}
@@ -811,6 +802,36 @@ export default function Expenses({
               )
             )}
         </div>
+      )}
+
+      <input
+        ref={proofRef}
+        accept="image/*"
+        type="file"
+        style={{ display: 'none' }}
+        onChange={async (e) => {
+          const f = e.target.files?.[0];
+          e.target.value = '';
+          if (f && editingId) {
+            const url = await readImageFile(f);
+            updateExpense(editingId, { proof: url });
+            setProofView(url);
+          }
+        }}
+      />
+      {proofView && (
+        <ProofView
+          src={proofView}
+          onClose={() => setProofView(null)}
+          onRemove={
+            editing?.proof
+              ? () => {
+                  updateExpense(editing.id, { proof: undefined });
+                  setProofView(null);
+                }
+              : undefined
+          }
+        />
       )}
     </>
   );

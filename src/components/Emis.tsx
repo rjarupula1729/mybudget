@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useBudget } from '../store';
 import type { Emi } from '../types';
 import Borrowed from './Borrowed';
@@ -19,6 +19,7 @@ import {
   monthShort,
   monthsUntil,
   ordinalNum,
+  shiftMonth,
   todayISO,
   waCard,
 } from '../utils';
@@ -50,6 +51,9 @@ export default function Emis({
   const [endDate, setEndDate] = useState('');
   const [logExpense, setLogExpense] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
+  const [openIds, setOpenIds] = useState<Record<string, boolean>>({});
+  const [prepay, setPrepay] = useState<Record<string, string>>({});
+  const [sectReset, setSectReset] = useState(0);
   const [markFor, setMarkFor] = useState<string | null>(null);
   const [markMode, setMarkMode] = useState<'cash' | 'online' | null>(
     null
@@ -103,6 +107,19 @@ export default function Emis({
   const todayDay = Number(todayISO().slice(8, 10));
   const started = (e: Emi) => monthKey(e.date) <= curM;
   const paidNow = (e: Emi) => !!e.paidMonths?.includes(curM);
+  // what-if: how many installments an extra payment wipes out
+  const prepayText = (e: Emi, remaining: number) => {
+    const extra = parseFloat(prepay[e.id] ?? '');
+    if (!extra || extra <= 0) return 'what-if: prepay knocks off EMIs';
+    const inst = extra / e.amount;
+    if (inst < 1) return `≈ ${Math.round(inst * 100)}% of one EMI`;
+    const k = Math.floor(inst);
+    const finish =
+      e.endDate && remaining > 0
+        ? ` · ends ~${monthShort(shiftMonth(e.endDate, -Math.min(k, remaining)))}`
+        : '';
+    return `≈ ${inst % 1 ? inst.toFixed(1) : k} installment${k === 1 ? '' : 's'}${finish}`;
+  };
   // installments left — monthsUntil counts the current month too, so for
   // a future start it can exceed tenure; clamp to monthsBetween
   const emiLen = (e: Emi) =>
@@ -131,6 +148,23 @@ export default function Emis({
     setEndDate('');
     setAddOpen(false);
   };
+
+  // fab/HW back: preview → mark-paid flow → edit form → page
+  useEffect(() => {
+    const h = (e: Event) => {
+      if (preview) setPreview(null);
+      else if (markFor) {
+        setMarkFor(null);
+        setMarkMode(null);
+        setMarkProof(null);
+        setMarkNote('');
+      } else if (editingId) resetForm();
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener('mb:page-back', h);
+    return () => window.removeEventListener('mb:page-back', h);
+  }, [preview, markFor, editingId]);
 
   const startEdit = (e: Emi) => {
     setAddOpen(true);
@@ -249,7 +283,12 @@ export default function Emis({
           <button
             key={id}
             className={`ct-btn${sect === id ? ' active' : ''}`}
-            onClick={() => onSect(id)}
+            onClick={() => {
+              if (sect === id) {
+                // re-tapping the active tab backs out of a person detail
+                if (id !== 'emi') setSectReset((n) => n + 1);
+              } else onSect(id);
+            }}
           >
             {label}
           </button>
@@ -377,9 +416,16 @@ export default function Emis({
         const paidPct = e.endDate
           ? Math.min(100, Math.round((paidN / emiLen(e)) * 100))
           : null;
+        const exp = !!openIds[e.id];
         return (
           <div className="card" key={e.id} id={`emi-${e.id}`}>
-            <div className="emi-head">
+            <div
+              className="emi-head"
+              style={{ cursor: 'pointer' }}
+              onClick={() =>
+                setOpenIds((s) => ({ ...s, [e.id]: !s[e.id] }))
+              }
+            >
               <div>
                 <strong>{e.name}</strong>
                 <div className="muted">
@@ -389,7 +435,10 @@ export default function Emis({
                     : ' · no end date'}
                 </div>
               </div>
-              <div className="emi-right">
+              <div
+                className="emi-right"
+                onClick={(ev) => ev.stopPropagation()}
+              >
                 <button
                   className={`btn mini paid-pill${isPaid ? ' ok' : ''}`}
                   title={
@@ -398,9 +447,14 @@ export default function Emis({
                       : `Tap to ${isPaid ? 'unmark' : 'mark'} paid for ${monthLabel(curM)}`
                   }
                   disabled={upcoming || (!isPaid && !isDue)}
-                  onClick={() =>
-                    isPaid ? unmarkPaid(e) : setMarkFor(e.id)
-                  }
+                  onClick={() => {
+                    if (isPaid) unmarkPaid(e);
+                    else {
+                      setMarkFor(e.id);
+                      // expand so the payment-mode picker is visible
+                      setOpenIds((s) => ({ ...s, [e.id]: true }));
+                    }
+                  }}
                 >
                   {upcoming
                     ? `Starts ${monthShort(monthKey(e.date))}`
@@ -417,6 +471,8 @@ export default function Emis({
                       ? 'Paid'
                       : 'Ongoing'}
                 </span>
+                {exp && (
+                  <>
                 <button
                   className="btn icon"
                   onClick={() => {
@@ -443,9 +499,21 @@ export default function Emis({
                 >
                   ×
                 </button>
+                  </>
+                )}
+                <span
+                  className="muted"
+                  style={{ fontSize: 10, alignSelf: 'center' }}
+                  onClick={(ev) => {
+                    ev.stopPropagation();
+                    setOpenIds((s) => ({ ...s, [e.id]: !s[e.id] }));
+                  }}
+                >
+                  {exp ? '▴' : '▾'}
+                </span>
               </div>
             </div>
-            {e.proof && (
+            {exp && e.proof && (
               <img
                 className="proof-thumb"
                 src={e.proof}
@@ -466,7 +534,7 @@ export default function Emis({
                 </div>
               </>
             )}
-            {markFor === e.id &&
+            {exp && markFor === e.id &&
               (markMode === null ? (
                 <div className="btn-row">
                   <span className="muted small">Paid via?</span>
@@ -540,7 +608,7 @@ export default function Emis({
                   )}
                 </div>
               ))}
-            {paidHist.length > 0 && (
+            {exp && paidHist.length > 0 && (
               <details>
                 <summary
                   className="muted small"
@@ -596,6 +664,27 @@ export default function Emis({
                   })}
                 </div>
               </details>
+            )}
+            {exp && (
+              <div className="topup prepay">
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  placeholder={`Prepay (${c})`}
+                  value={prepay[e.id] ?? ''}
+                  onClick={(ev) => ev.stopPropagation()}
+                  onChange={(ev) =>
+                    setPrepay((p) => ({
+                      ...p,
+                      [e.id]: ev.target.value,
+                    }))
+                  }
+                />
+                <span className="muted small">
+                  {prepayText(e, remaining)}
+                </span>
+              </div>
             )}
           </div>
         );
@@ -712,8 +801,12 @@ export default function Emis({
         </>
       )}
 
-      {sect === 'borrow' && <Borrowed focus={focusPerson} />}
-      {sect === 'lent' && <Lends focus={focusPerson} />}
+      {sect === 'borrow' && (
+        <Borrowed focus={focusPerson} resetKey={sectReset} />
+      )}
+      {sect === 'lent' && (
+        <Lends focus={focusPerson} resetKey={sectReset} />
+      )}
 
       <input
         type="file"

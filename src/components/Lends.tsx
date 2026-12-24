@@ -37,8 +37,10 @@ const balance = lentBalance;
 
 export default function Lends({
   focus,
+  resetKey,
 }: {
   focus?: { person: string; n: number } | null;
+  resetKey?: number;
 }) {
   const {
     lents,
@@ -74,7 +76,10 @@ export default function Lends({
   );
   const [calcFor, setCalcFor] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
+  const [openIds, setOpenIds] = useState<Record<string, boolean>>({});
   const [personView, setPersonView] = useState<string | null>(null);
+  // re-tapping the active Lent tab backs out of a person detail
+  useEffect(() => setPersonView(null), [resetKey]);
   // dashboard "Due this week" deep-link → open this person's detail
   useEffect(() => {
     if (focus?.person) setPersonView(focus.person);
@@ -92,6 +97,23 @@ export default function Lends({
     lentId?: string;
     repayIdx?: number;
   } | null>(null);
+  // fab/HW back: preview → open form → person detail → section list
+  useEffect(() => {
+    const h = (e: Event) => {
+      if (preview) setPreview(null);
+      else if (repayFor) {
+        setRepayFor(null);
+        setRepayMode(null);
+        setRepayProof(null);
+      } else if (editFor) setEditFor(null);
+      else if (calcFor) setCalcFor(null);
+      else if (personView) setPersonView(null);
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener('mb:page-back', h);
+    return () => window.removeEventListener('mb:page-back', h);
+  }, [preview, repayFor, editFor, calcFor, personView]);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const onProofFile = async (f: File | undefined) => {
@@ -619,7 +641,7 @@ export default function Lends({
           {addForm}
           <div className="card stat" style={{ flexDirection: 'row', gap: 0 }}>
             <div>
-              <span className="stat-label">{personView} · lent</span>
+              <span className="stat-label">lent</span>
               <span
                 className="stat-value"
                 style={{ color: 'var(--good)' }}
@@ -691,9 +713,16 @@ export default function Lends({
         const due = cycle >= 1;
         const snoozed = due && (l.snoozeCycle ?? 0) >= cycle;
         const nextIn = every - (days % every);
+        const exp = !!openIds[l.id];
         return (
           <div className="card" key={l.id} id={`lent-${l.id}`}>
-            <div className="emi-head">
+            <div
+              className="emi-head"
+              style={{ cursor: 'pointer' }}
+              onClick={() =>
+                setOpenIds((s) => ({ ...s, [l.id]: !s[l.id] }))
+              }
+            >
               <div>
                 <strong>{l.person}</strong>
                 <div className="muted small">
@@ -726,7 +755,10 @@ export default function Lends({
                   )}
                 </div>
               </div>
-              <div className="emi-right">
+              <div
+                className="emi-right"
+                onClick={(e) => e.stopPropagation()}
+              >
                 <span
                   className={`badge ${
                     due && !snoozed ? 'badge-warn' : ''
@@ -747,6 +779,8 @@ export default function Lends({
                           )}mo`
                         : `day ${days} · next in ${nextIn}d`}
                 </span>
+                {exp && (
+                  <>
                 <button
                   className="btn icon"
                   onClick={() => {
@@ -774,9 +808,21 @@ export default function Lends({
                 >
                   ×
                 </button>
+                  </>
+                )}
+                <span
+                  className="muted"
+                  style={{ fontSize: 10, alignSelf: 'center' }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setOpenIds((s) => ({ ...s, [l.id]: !s[l.id] }));
+                  }}
+                >
+                  {exp ? '▴' : '▾'}
+                </span>
               </div>
             </div>
-            {l.proof && (
+            {exp && l.proof && (
               <img
                 className="proof-thumb"
                 src={l.proof}
@@ -786,7 +832,7 @@ export default function Lends({
                 }
               />
             )}
-            {l.repaid.length > 0 && (
+            {exp && l.repaid.length > 0 && (
               <div className="muted small">
                 Repaid {fmtMoney(lentRepaid(l), c)} of{' '}
                 {fmtMoney(l.amount, c)} · {days} days ago
@@ -857,7 +903,7 @@ export default function Lends({
                 ))}
               </div>
             )}
-            {editFor === l.id && (
+            {exp && editFor === l.id && (
               <form
                 className="form"
                 onSubmit={(ev) => {
@@ -940,7 +986,7 @@ export default function Lends({
                 </div>
               </form>
             )}
-            {repayFor === l.id ? (
+            {exp && (repayFor === l.id ? (
               repayMode === null ? (
                 <div className="btn-row">
                   <span className="muted small">Paid via?</span>
@@ -1122,8 +1168,8 @@ export default function Lends({
                   </button>
                 )}
               </div>
-            )}
-            {calcFor === l.id && (
+            ))}
+            {exp && calcFor === l.id && (
               <InterestCalc
                 principal={outstanding(l)}
                 since={l.date}
