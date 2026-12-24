@@ -1616,6 +1616,19 @@ export default function Dashboard({
             k: netMonths[i],
           }));
           const last = pts[pts.length - 1];
+          // sparse month labels; year row spans each year's months
+          const stepL = Math.ceil(pts.length / 6);
+          const lbls = pts.map((p, i) => ({
+            p,
+            show: i % stepL === 0 || i === pts.length - 1,
+          }));
+          const yrRuns: { yr: string; count: number }[] = [];
+          for (const k of netMonths) {
+            const yr = k.slice(0, 4);
+            const tail = yrRuns[yrRuns.length - 1];
+            if (tail && tail.yr === yr) tail.count++;
+            else yrRuns.push({ yr, count: 1 });
+          }
           return (
             <div className="networth">
               <svg viewBox="0 0 300 62" className="linechart">
@@ -1666,22 +1679,28 @@ export default function Dashboard({
                 )}
               </svg>
               <div className="line-labels">
-                {pts.map((p, i) => {
-                  // sparse labels once the range outgrows the row
-                  const stepL = Math.ceil(pts.length / 6);
-                  const show = i % stepL === 0 || i === pts.length - 1;
-                  return (
-                    <span
-                      key={p.k}
-                      className={`trend-label${p.k === selMonth ? ' sel' : ''}`}
-                      onClick={() =>
-                        setSelMonth((mk) => (mk === p.k ? null : p.k))
-                      }
-                    >
-                      {show ? monthShort(p.k) : ''}
-                    </span>
-                  );
-                })}
+                {lbls.map(({ p, show }) => (
+                  <span
+                    key={p.k}
+                    className={`trend-label${p.k === selMonth ? ' sel' : ''}`}
+                    onClick={() =>
+                      setSelMonth((mk) => (mk === p.k ? null : p.k))
+                    }
+                  >
+                    {show ? monthShort(p.k) : ''}
+                  </span>
+                ))}
+              </div>
+              <div className="line-labels yr-labels">
+                {yrRuns.map((r) => (
+                  <span
+                    key={r.yr}
+                    className="trend-label"
+                    style={{ flex: r.count, textAlign: 'right' }}
+                  >
+                    '{r.yr.slice(2)}
+                  </span>
+                ))}
               </div>
               <div className="networth-foot">
                 <span className="stat-value">

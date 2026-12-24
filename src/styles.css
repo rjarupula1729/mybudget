@@ -1462,6 +1462,15 @@ button.card.stat {
   cursor: pointer;
 }
 
+.yr-labels {
+  margin-top: -3px;
+}
+
+.yr-labels .trend-label {
+  font-size: 8px;
+  cursor: default;
+}
+
 .trend-label.sel {
   color: var(--teal);
   font-weight: 700;
